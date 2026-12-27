@@ -321,4 +321,3 @@ Plus deep AI checklist rule packs in [`rules/`](rules/):
 ## Acknowledgments & License
 
 MIT License — Copyright (c) 2026 **Nguyễn Thanh Nhật Phát**.
-Concept inspired by **Bùi Tấn Việt** (original creator of `vbsec`).

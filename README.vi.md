@@ -298,4 +298,3 @@ Kèm bộ checklist AI chuyên sâu trong [`rules/`](rules/):
 ## Ghi công & Giấy phép
 
 Giấy phép **MIT** — Copyright (c) 2026 **Nguyễn Thanh Nhật Phát**.
-Ý tưởng lấy cảm hứng từ **Bùi Tấn Việt** (tác giả gốc cũ của `vbsec`).
