@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vibecodesecurity"
+version = "0.1.0"
+description = "Hybrid security scanner (fast deterministic pre-scanner + AI deep audit) for vibe-coded SaaS, OMS, and AI/MCP apps."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "Nguyễn Thanh Nhật Phát" }]
+keywords = ["security", "sast", "ai", "vibe-coding", "sarif", "laravel", "typescript", "multi-tenant", "oms"]
+
+[project.scripts]
+vibecodesecurity = "vibecodesecurity.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

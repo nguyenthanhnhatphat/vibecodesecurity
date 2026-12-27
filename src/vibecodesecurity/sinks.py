@@ -1,0 +1,301 @@
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from .models import Finding
+
+IGNORE_MARKER = "vibecodesecurity-ignore"
+
+SECRET_PATTERNS: list[tuple[str, str, re.Pattern[str]]] = [
+    ("Stripe Live Key", "CRITICAL", re.compile(r"\bsk_live_[A-Za-z0-9]{20,}\b")),
+    ("AWS Access Key", "CRITICAL", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("GitHub Token", "CRITICAL", re.compile(r"\b(ghp|gho|ghu|ghs)_[A-Za-z0-9]{30,}\b")),
+    ("Anthropic API Key", "CRITICAL", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{30,}\b")),
+    ("OpenAI API Key", "CRITICAL", re.compile(r"\bsk-[A-Za-z0-9]{40,}\b")),
+    ("Google API Key", "HIGH", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("Slack Token", "HIGH", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{20,}\b")),
+    ("Private Key Block", "CRITICAL", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
+]
+
+L1_TAINT_RE = re.compile(
+    r"(\$request->|\$_GET|\$_POST|\$_REQUEST|\$_COOKIE|request\(\)->|input\(|"
+    r"req\.body|req\.query|req\.params|request\.args|request\.form|request\.json)",
+    re.IGNORECASE,
+)
+
+DECL_SKIP_RE = re.compile(r"\bfunction\s+(?:shell_exec|passthru|system|pcntl_exec|unserialize|eval)\s*\(")
+
+SQL_RAW_PHP_RE = re.compile(
+    r"(?:DB::raw|whereRaw|selectRaw|orderByRaw|havingRaw|DB::statement|DB::unprepared)\s*\(\s*\"[^\"]*\$[a-zA-Z_]"
+)
+SQL_TEMPLATE_JS_RE = re.compile(
+    r"(?:query|execute)\s*\(\s*`[^`]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^`]*\$\{",
+    re.IGNORECASE,
+)
+
+CODE_RULES: list[tuple[str, str, str, str, str, re.Pattern[str]]] = [
+    (
+        "COMMAND-INJECTION",
+        "HIGH",
+        "CWE-78",
+        "Shell execution call requires input validation review",
+        "Pass an argument array (no shell string interpolation) and validate all dynamic arguments against an allowlist.",
+        re.compile(r"(?<![:>a-zA-Z0-9_])(?:shell_exec|passthru|system|pcntl_exec)\s*\("),
+    ),
+    (
+        "INSECURE-DESERIALIZATION",
+        "HIGH",
+        "CWE-502",
+        "Unsafe deserialization or dynamic eval call",
+        "Avoid unserialize()/eval()/new Function(); use JSON parsing with strict schema validation.",  # vibecodesecurity-ignore
+        re.compile(r"(?<![:>a-zA-Z0-9_])(?:unserialize|eval)\s*\(|new\s+Function\s*\("),
+    ),
+    (
+        "XSS",
+        "MEDIUM",
+        "CWE-79",
+        "Direct HTML injection sink",  # vibecodesecurity-ignore
+        "Prefer framework auto-escaping. If HTML is required, sanitize strictly with an allowlist sanitizer.",
+        re.compile(r"dangerouslySetInnerHTML|\.outerHTML\s*=|document\.write\s*\("),  # vibecodesecurity-ignore
+    ),
+    (
+        "TLS-VERIFICATION-DISABLED",
+        "HIGH",
+        "CWE-295",
+        "TLS certificate verification appears disabled",
+        "Remove withoutVerifying() / verify=false / CURLOPT_SSL_VERIFYPEER=false in production.",  # vibecodesecurity-ignore
+        re.compile(r"withoutVerifying\s*\(|CURLOPT_SSL_VERIFYPEER\s*=>\s*false|['\"]verify['\"]\s*=>\s*false"),
+    ),
+    (
+        "WEAK-PASSWORD-HASHING",
+        "MEDIUM",
+        "CWE-328",
+        "Weak hash function detected (md5/sha1)",
+        "Use Argon2id/bcrypt for passwords and SHA-256/HMAC-SHA-256 for integrity tokens.",
+        re.compile(r"\b(?:md5|sha1)\s*\(\s*\$(?:pass|pwd|password|token|secret)", re.IGNORECASE),
+    ),
+    (
+        "OPEN-REDIRECT",
+        "MEDIUM",
+        "CWE-601",
+        "External redirect requires URL allowlist review",
+        "Validate scheme (https://) and host against an explicit allowlist before redirecting.",
+        re.compile(r"redirect\s*\(\s*\)\s*->\s*away\s*\("),
+    ),
+    (
+        "MASS-ASSIGNMENT",
+        "LOW",
+        "CWE-915",
+        "Model uses empty $guarded = []",
+        "Ensure controllers always pass validated allowlisted arrays to create()/update()/fill(), or define explicit $fillable.",
+        re.compile(r"protected\s+\$guarded\s*=\s*\[\s*\]"),
+    ),
+    (
+        "EXPRESS-MISSING-HELMET-OR-CORS",
+        "MEDIUM",
+        "CWE-942",
+        "Wildcard CORS configuration detected",
+        "Restrict CORS origins to an explicit allowlist instead of '*'.",
+        re.compile(r"Access-Control-Allow-Origin['\"]?\s*[,:=]\s*['\"]\*['\"]|origin\s*:\s*['\"]\*['\"]"),
+    ),
+    (
+        "COMMAND-INJECTION",
+        "HIGH",
+        "CWE-78",
+        "Python subprocess executed with shell=True",
+        "Pass an argument list with shell=False instead of invoking a shell.",
+        re.compile(r"\bsubprocess\.(?:run|Popen|call|check_output|check_call)\s*\([^\n]*shell\s*=\s*True"),
+    ),
+    (
+        "INSECURE-DESERIALIZATION",
+        "HIGH",
+        "CWE-502",
+        "Unsafe Python pickle deserialization",
+        "Never unpickle untrusted data; use JSON with schema validation.",
+        re.compile(r"\bpickle\.loads?\s*\("),
+    ),
+    (
+        "INSECURE-DESERIALIZATION",
+        "HIGH",
+        "CWE-502",
+        "Unsafe YAML load without SafeLoader",
+        "Use yaml.safe_load() instead of yaml.load() to prevent arbitrary code execution.",  # vibecodesecurity-ignore
+        re.compile(r"\byaml\.load\s*\((?![^\n]*SafeLoader)"),
+    ),
+    (
+        "COMMAND-INJECTION",
+        "HIGH",
+        "CWE-78",
+        "Go exec.Command invokes shell interpreter",
+        "Pass the binary and arguments directly to exec.Command() instead of wrapping with sh -c.",
+        re.compile(r"exec\.Command\s*\(\s*['\"](?:/bin/)?(?:ba)?sh['\"]\s*,\s*['\"]-c['\"]"),
+    ),
+    (
+        "SQL-INJECTION",
+        "HIGH",
+        "CWE-89",
+        "Potential Python/Go SQL string formatting",
+        "Use parameterized query placeholders (%s, ?, $1) instead of f-strings or fmt.Sprintf.",
+        re.compile(
+            r"(?:execute\s*\(\s*f['\"][^'\"]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^'\"]*\{|"
+            r"fmt\.Sprintf\s*\(\s*['\"][^'\"]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^'\"]*%[sv])",
+            re.IGNORECASE,
+        ),
+    ),
+]
+
+ENV_SECURE_COOKIE_FALSE = re.compile(r"^\s*SESSION_SECURE_COOKIE\s*=\s*false\b", re.IGNORECASE)
+HMAC_CONFIG_RE = re.compile(r"hash_hmac\s*\([^\n;]*?config\s*\(\s*['\"]([^'\"]+)['\"]\s*\)")
+HMAC_GUARD_RE = re.compile(r"(!==\s*['\"]['\"]|!=\s*['\"]['\"]|filled\s*\(|empty\s*\(|if\s*\(\s*!\s*\$[a-zA-Z_])")
+
+
+def _is_ignored(lines: list[str], idx: int) -> bool:
+    current = lines[idx - 1]
+    prev = lines[idx - 2] if idx >= 2 else ""
+    return IGNORE_MARKER in current or IGNORE_MARKER in prev
+
+
+def scan_file_sinks(target: Path, path: Path) -> list[Finding]:
+    rel = path.relative_to(target).as_posix()
+    if rel.startswith(("tests/", "docs/", "rules/", "benchmarks/", "fixtures/")) or rel == "scripts/benchmark.py":
+        return []
+    is_example_env = path.name in {".env.example", ".env.sample", ".env.template"}
+    is_code = path.suffix.lower() in {".php", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".cs"}
+    if not (is_code or is_example_env or path.suffix.lower() in {".yaml", ".yml", ".json", ".ini", ".conf"}):
+        return []
+
+    try:
+        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        return []
+
+    findings: list[Finding] = []
+    in_block_comment = False
+
+    for idx, line in enumerate(lines, start=1):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if in_block_comment:
+            if "*/" in stripped:
+                in_block_comment = False
+            continue
+        if stripped.startswith("/*"):
+            if "*/" not in stripped:
+                in_block_comment = True
+            continue
+        if stripped.startswith(("//", "#", "*")):
+            continue
+        if _is_ignored(lines, idx):
+            continue
+
+        # 1. Example env hardening checks
+        if is_example_env:
+            if ENV_SECURE_COOKIE_FALSE.search(line):
+                findings.append(
+                    Finding(
+                        rule_id="AUTH-SESSION-LIFECYCLE",
+                        severity="LOW",
+                        file=rel,
+                        line=idx,
+                        cwe="CWE-614",
+                        title="SESSION_SECURE_COOKIE=false in env template",
+                        message="Ensure production sets SESSION_SECURE_COOKIE=true so session cookies always carry the Secure flag.",
+                        fix="Set SESSION_SECURE_COOKIE=true in production .env and document it in deployment checks.",
+                        snippet=stripped[:180],
+                    )
+                )
+            continue
+
+        # 2. Hardcoded secrets (skip obvious placeholders)
+        if not any(tok in line.upper() for tok in ("EXAMPLE", "PLACEHOLDER", "YOUR_", "CHANGEME")):
+            for label, sev, pat in SECRET_PATTERNS:
+                if pat.search(line):
+                    findings.append(
+                        Finding(
+                            rule_id="HARDCODED-SECRET",
+                            severity=sev,
+                            file=rel,
+                            line=idx,
+                            cwe="CWE-798",
+                            title=f"Possible hardcoded secret: {label}",
+                            message=f"Detected pattern matching {label} in source code.",
+                            fix="Move secret to environment variables / secret manager and rotate immediately if real.",
+                            snippet=stripped[:60] + " ...[redacted]",
+                        )
+                    )
+
+        if not is_code:
+            continue
+
+        # 3. Taint-aware SQL injection rules
+        if SQL_RAW_PHP_RE.search(line) or SQL_TEMPLATE_JS_RE.search(line):
+            near_ctx = "\n".join(lines[max(0, idx - 4) : idx])
+            is_tainted = bool(L1_TAINT_RE.search(near_ctx))
+            findings.append(
+                Finding(
+                    rule_id="SQL-INJECTION",
+                    severity="HIGH" if is_tainted else "INFO",
+                    file=rel,
+                    line=idx,
+                    cwe="CWE-89",
+                    title=(
+                        "SQL interpolation near untrusted input (L1)"
+                        if is_tainted
+                        else "Raw SQL string interpolation (verify variable is internal/allowlisted)"
+                    ),
+                    message=(
+                        f"Dynamic SQL interpolation in {rel}:{idx}. "
+                        + (
+                            "Untrusted request input appears nearby."
+                            if is_tainted
+                            else "No direct L1 source found nearby; downgraded to INFO for manual verification."
+                        )
+                    ),
+                    fix="Use bound parameters (? / $1 placeholders) instead of interpolating variables into SQL.",
+                    snippet=stripped[:180],
+                )
+            )
+
+        # 4. General code sink rules (skip function/method declarations)
+        is_decl = bool(DECL_SKIP_RE.search(line))
+        for rule_id, sev, cwe, title, fix, pat in CODE_RULES:
+            if is_decl and rule_id in {"COMMAND-INJECTION", "INSECURE-DESERIALIZATION"}:
+                continue
+            if pat.search(line):
+                findings.append(
+                    Finding(
+                        rule_id=rule_id,
+                        severity=sev,
+                        file=rel,
+                        line=idx,
+                        cwe=cwe,
+                        title=title,
+                        message=f"Static sink match in {rel}:{idx} — verify L1 untrusted data flow and protections.",
+                        fix=fix,
+                        snippet=stripped[:180],
+                    )
+                )
+
+        # 5. Empty-secret HMAC check (PHP) with wider function-local guard search
+        if path.suffix.lower() == ".php":
+            m = HMAC_CONFIG_RE.search(line)
+            if m:
+                ctx = "\n".join(lines[max(0, idx - 12) : idx])
+                if not HMAC_GUARD_RE.search(ctx):
+                    findings.append(
+                        Finding(
+                            rule_id="BROKEN-ACCESS-CONTROL",
+                            severity="LOW",
+                            file=rel,
+                            line=idx,
+                            cwe="CWE-347",
+                            title="HMAC uses config secret without non-empty guard",
+                            message=f"hash_hmac() reads config('{m.group(1)}') without checking that the secret is non-empty.",
+                            fix="Store secret in $secret and guard with $secret !== '' before hash_equals(hash_hmac(...), ...).",
+                            snippet=stripped[:180],
+                        )
+                    )
+
+    return findings
