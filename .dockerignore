@@ -1,0 +1,9 @@
+.git
+__pycache__
+*.pyc
+vibecodesecurity-reports
+.vibecodesecurity
+.DS_Store
+tests
+scripts
+docs

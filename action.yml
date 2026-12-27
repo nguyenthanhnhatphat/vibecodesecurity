@@ -1,0 +1,73 @@
+name: "vibecodesecurity"
+description: "Fast zero-dependency static security scanner for web, SaaS, AI/MCP, IaC, and mobile APK/IPA apps."
+author: "Nguyễn Thanh Nhật Phát"
+
+branding:
+  icon: "shield"
+  color: "green"
+
+inputs:
+  path:
+    description: "Repository directory or .apk/.ipa file to scan"
+    required: false
+    default: "."
+  format:
+    description: "Report format: md, json, sarif, compact, or html"
+    required: false
+    default: "sarif"
+  lang:
+    description: "Report language for md/html: vi or en"
+    required: false
+    default: "en"
+  out:
+    description: "Output report file path"
+    required: false
+    default: "vibecodesecurity-results.sarif"
+  fail-on:
+    description: "Fail action when findings meet severity: none, critical, high, medium, low"
+    required: false
+    default: "high"
+  baseline:
+    description: "Optional baseline.json path"
+    required: false
+    default: ""
+  no-sca:
+    description: "Skip local dependency audits (composer/npm/pip-audit/govulncheck)"
+    required: false
+    default: "true"
+
+outputs:
+  report-path:
+    description: "Path to the generated security report"
+    value: ${{ steps.run-scan.outputs.report_path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Run vibecodesecurity
+      id: run-scan
+      shell: bash
+      env:
+        VBS_PATH: ${{ inputs.path }}
+        VBS_FORMAT: ${{ inputs.format }}
+        VBS_LANG: ${{ inputs.lang }}
+        VBS_OUT: ${{ inputs.out }}
+        VBS_FAIL_ON: ${{ inputs.fail-on }}
+        VBS_BASELINE: ${{ inputs.baseline }}
+        VBS_NO_SCA: ${{ inputs.no-sca }}
+      run: |
+        python3 -m pip install --no-cache-dir "${{ github.action_path }}"
+        ARGS=(scan "$VBS_PATH" --format "$VBS_FORMAT" --lang "$VBS_LANG" --out "$VBS_OUT" --fail-on "$VBS_FAIL_ON" --no-context)
+        if [ -n "$VBS_BASELINE" ]; then
+          ARGS+=(--baseline "$VBS_BASELINE")
+        fi
+        if [ "$VBS_NO_SCA" = "true" ]; then
+          ARGS+=(--no-sca)
+        fi
+        echo "report_path=$VBS_OUT" >> "$GITHUB_OUTPUT"
+        vibecodesecurity "${ARGS[@]}"

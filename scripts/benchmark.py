@@ -234,6 +234,49 @@ CASES: list[tuple[str, dict[str, str], str, bool]] = [
         "TLS-VERIFICATION-DISABLED",
         True,
     ),
+    (
+        "python-ast-multiline-subprocess",
+        {"worker.py": "import subprocess\nsubprocess.run(\n    cmd,\n    shell=True,\n)\n"},
+        "COMMAND-INJECTION",
+        True,
+    ),
+    (
+        "nextjs-server-action-missing-auth",
+        {"app/actions/pay.ts": "'use server';\nexport async function refundOrder(id: string) { return id; }\n"},
+        "BROKEN-ACCESS-CONTROL",
+        True,
+    ),
+    (
+        "laravel-multiline-gated-route-safe",
+        {
+            "composer.json": '{"require":{"laravel/framework":"^12.0"}}',
+            "routes/web.php": (
+                "<?php\nRoute::middleware('auth')->group(function () {\n"
+                "    Route::post('/orders/{id}/restore', [OrderController::class, 'restore'])\n"
+                "        ->middleware('right:orders');\n});\n"
+            ),
+        },
+        "AUTHZ-PATH-PARITY",
+        False,
+    ),
+    (
+        "gha-script-injection",
+        {".github/workflows/triage.yml": "steps:\n  - run: echo ${{ github.event.issue.title }}\n"},
+        "CI-GHA-SCRIPT-INJECTION",
+        True,
+    ),
+    (
+        "dockerfile-root-user",
+        {"Dockerfile": "FROM python:3.12-slim\nCMD ['python', 'app.py']\n"},
+        "IAC-DOCKER-ROOT-USER",
+        True,
+    ),
+    (
+        "ai-trust-remote-code",
+        {"agent.py": "import transformers\nmodel = transformers.AutoModel.from_pretrained('x', trust_remote_code=True)\n"},
+        "EXCESSIVE-AGENCY",
+        True,
+    ),
 ]
 
 

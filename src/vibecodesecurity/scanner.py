@@ -85,7 +85,8 @@ MAX_FILE_BYTES = 2 * 1024 * 1024
 TENANT_RE = re.compile(r"\b(workspace_id|tenant_id|organization_id|org_id|company_id|shop_id)\b")
 AI_MCP_RE = re.compile(
     r"\b(ModelContextProtocol|@modelcontextprotocol|mcp\.server|openai|anthropic|@anthropic-ai|"
-    r"langchain|langgraph|llamaindex|gemini|GoogleGenerativeAI|chat\.completions)\b",
+    r"langchain|langgraph|llamaindex|gemini|GoogleGenerativeAI|chat\.completions|"
+    r"transformers|huggingface|trust_remote_code|allow_dangerous_deserialization|dangerouslySkipPermissions)\b",
     re.IGNORECASE,
 )
 

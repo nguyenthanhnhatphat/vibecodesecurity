@@ -1,0 +1,7 @@
+- id: vibecodesecurity-staged
+  name: vibecodesecurity (staged files)
+  description: Fast zero-dependency static security scan on staged files.
+  entry: vibecodesecurity scan . --staged --format compact --no-sca --no-context
+  language: python
+  pass_filenames: false
+  always_run: true

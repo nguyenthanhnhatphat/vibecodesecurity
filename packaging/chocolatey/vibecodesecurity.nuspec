@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>vibecodesecurity</id>
+    <version>1.3.0</version>
+    <title>vibecodesecurity</title>
+    <authors>Nguyễn Thanh Nhật Phát</authors>
+    <owners>nguyenthanhnhatphat</owners>
+    <projectUrl>https://github.com/nguyenthanhnhatphat/vibecodesecurity</projectUrl>
+    <licenseUrl>https://github.com/nguyenthanhnhatphat/vibecodesecurity/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <summary>Hybrid static + AI security scanner for web, SaaS, AI/MCP, and mobile APK/IPA apps.</summary>
+    <description>Fast zero-dependency Python security scanner combining deterministic SAST, route authz matrix, IaC checks, AI/MCP checks, and APK/IPA mobile hardening analysis.</description>
+    <tags>security sast ai mcp mobile apk ipa sarif devsecops</tags>
+    <dependencies>
+      <dependency id="python3" version="3.10.0" />
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

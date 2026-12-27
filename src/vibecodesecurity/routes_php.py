@@ -14,7 +14,11 @@ HAS_AUTH_RE = re.compile(r"['\"]auth['\"]")
 WITHOUT_SCOPED_RE = re.compile(r"withoutScopedBindings\s*\(")
 
 
-def analyze_laravel_routes(target: Path, files: list[Path]) -> tuple[list[RouteEntry], list[Finding]]:
+def analyze_laravel_routes(
+    target: Path,
+    files: list[Path],
+    file_cache: dict[Path, str] | None = None,
+) -> tuple[list[RouteEntry], list[Finding]]:
     """Build a Route x Middleware x Auth Gate matrix from Laravel routes/*.php."""
     routes: list[RouteEntry] = []
     findings: list[Finding] = []
@@ -25,10 +29,13 @@ def analyze_laravel_routes(target: Path, files: list[Path]) -> tuple[list[RouteE
     ]
     for rf in route_files:
         rel = rf.relative_to(target).as_posix()
-        try:
-            lines = rf.read_text(encoding="utf-8", errors="ignore").splitlines()
-        except OSError:
-            continue
+        if file_cache is not None and rf in file_cache:
+            lines = file_cache[rf].splitlines()
+        else:
+            try:
+                lines = rf.read_text(encoding="utf-8", errors="ignore").splitlines()
+            except OSError:
+                continue
 
         # Track simple group middleware stack via brace depth
         stack: list[tuple[int, bool, bool]] = []  # (depth, has_auth, has_right_or_can)
@@ -42,15 +49,28 @@ def analyze_laravel_routes(target: Path, files: list[Path]) -> tuple[list[RouteE
 
             m = ROUTE_DEF_RE.search(line)
             if m:
+                prev_line = lines[idx - 2] if idx >= 2 else ""
+                if "vibecodesecurity-ignore" in line or "vibecodesecurity-ignore" in prev_line:
+                    depth += line.count("{") - line.count("}")
+                    while stack and depth < stack[-1][0]:
+                        stack.pop()
+                    continue
                 method = m.group(1).upper()
                 path = m.group(2)
                 tail = m.group(3)
+                # Inspect chained multi-line route definitions until ';'
+                stmt_lines = [line]
+                cur = idx
+                while ";" not in stmt_lines[-1] and cur < len(lines) and len(stmt_lines) < 6:
+                    stmt_lines.append(lines[cur])
+                    cur += 1
+                stmt = " ".join(stmt_lines)
                 handler_match = re.search(r"([A-Za-z0-9_]+Controller::class\s*,\s*['\"][^'\"]+['\"]|[A-Za-z0-9_]+Controller::class|['\"][a-zA-Z0-9_]+['\"])", tail)
                 handler = handler_match.group(1) if handler_match else "closure"
-                has_right = bool(HAS_RIGHT_RE.search(line)) or any(p for _, _, p in stack)
-                has_can = bool(HAS_CAN_RE.search(line))
-                has_auth = bool(HAS_AUTH_RE.search(line)) or any(a for _, a, _ in stack)
-                w_unscoped = bool(WITHOUT_SCOPED_RE.search(line))
+                has_right = bool(HAS_RIGHT_RE.search(stmt)) or any(p for _, _, p in stack)
+                has_can = bool(HAS_CAN_RE.search(stmt))
+                has_auth = bool(HAS_AUTH_RE.search(stmt)) or any(a for _, a, _ in stack)
+                w_unscoped = bool(WITHOUT_SCOPED_RE.search(stmt))
                 is_mutation = method in {"POST", "PUT", "PATCH", "DELETE"}
 
                 entry = RouteEntry(

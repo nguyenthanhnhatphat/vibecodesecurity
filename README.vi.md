@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/gi%E1%BA%A5y%20ph%C3%A9p-MIT-blue" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/phi%C3%AAn%20b%E1%BA%A3n-v1.2.0-2ea44f" alt="Version 1.2.0">
+  <img src="https://img.shields.io/badge/phi%C3%AAn%20b%E1%BA%A3n-v1.3.0-2ea44f" alt="Version 1.3.0">
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776ab" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/th%C6%B0%20vi%E1%BB%87n%20ngo%C3%A0i-0-2ea44f" alt="Zero Dependencies">
   <img src="https://img.shields.io/badge/SARIF-v2.1.0-orange" alt="SARIF v2.1.0">
@@ -32,6 +32,16 @@
 
 ---
 
+## Quét nhanh bằng 1 câu cho AI (chỉ cần dán link repo)
+
+Bạn không cần cài đặt trước — chỉ cần nhắn **Claude Code, Codex, Antigravity hoặc Cursor**:
+
+> *"Hãy dựa vào repo https://github.com/nguyenthanhnhatphat/vibecodesecurity để quét lỗ hổng bảo mật cho dự án này và đề xuất cách sửa."*
+
+AI sẽ tự đọc [`AGENTS.md`](AGENTS.md), chạy engine quét tĩnh cục bộ (0 thư viện ngoài, 0 token thừa), chỉ nạp đúng rule pack liên quan rồi kiểm chứng kết quả.
+
+---
+
 ## `vibecodesecurity` làm được gì?
 
 - **Chạy ~2 giây, tốn 0 token:** engine Python 3.10+ (không cài thư viện ngoài) dựng sẵn bản đồ bảo mật của repo trước khi AI đọc code.
@@ -39,7 +49,9 @@
 - **Bắt lỗi đắt nhất của app SaaS & OMS:** lọt dữ liệu giữa các công ty (`withoutGlobalScope()`, `withoutScopedBindings()`, job nền/export/report quên lọc tenant), race condition đơn hàng/tồn kho, lệch kiểm quyền giữa các đường.
 - **Bắt lỗi AI & MCP:** prompt injection qua ghi chú/bình luận người dùng, tool MCP nhạy cảm thiếu người thật xác nhận, và schema cho phép LLM tự truyền `confirmed: true`.
 - **Tự kiểm tra thư viện lỗ hổng (SCA):** tự chạy `composer audit`, `npm audit` (kể cả thư mục con như `bridge/`), `pip-audit` và `govulncheck` nếu máy có sẵn.
-- **Chuẩn CI/CD chuyên nghiệp:** xuất **Markdown (`vi`/`en`)**, **JSON**, **SARIF v2.1.0** (đẩy thẳng lên tab **GitHub Security → Code scanning**), hỗ trợ **Baseline** có hạn `expires`, **`--staged` / `--diff` / `--range`**, **pre-commit hook**, và bỏ qua cục bộ (`// vibecodesecurity-ignore`).
+- **Chuẩn CI/CD chuyên nghiệp:** xuất **Markdown (`vi`/`en`)**, **JSON**, **SARIF v2.1.0** (đẩy thẳng lên tab **GitHub Security → Code scanning**) và **compact** (1 dòng/lỗi), hỗ trợ **Baseline** theo nội dung ổn định kèm `--baseline-expire-days`, cấu hình dự án **`.vibecodesecurity.json`**, **`--staged` / `--diff` / `--range`**, **pre-commit hook**, và bỏ qua cục bộ (`// vibecodesecurity-ignore`).
+- **Quét AST Python & IaC/CI:** kiểm tra đa dòng bằng Python `ast` (0 thư viện ngoài), cùng các rule cho **Dockerfile**, **docker-compose**, và **GitHub Actions**.
+- **Next.js Server Actions & Laravel route đa dòng:** bắt `'use server'` thiếu kiểm tra quyền và xử lý chính xác route Laravel nối dòng `->middleware()`.
 - **Tự nháp luật dự án:** sinh `.vibecodesecurity/context.draft.md` tự động từ stack, phân quyền và danh sách route nghi vấn.
 - **Chạy hoàn toàn trên máy:** không gửi mã nguồn của bạn lên bất kỳ server ngoài nào.
 
@@ -141,10 +153,10 @@ Chạy trực tiếp bộ benchmark đa ngôn ngữ (`python3 scripts/benchmark.
 
 | Chỉ số | Kết quả |
 |---|---|
-| **Bắt đúng lỗi thật (Recall)** | **25 / 25 (100.0%)** |
-| **Báo nhầm bẫy an toàn (False Positive)** | **0 / 7 (0.0%)** |
-| **Unit & Integration Tests** | **4 / 4 passed (0.086s)** |
-| **Tự quét chính mình (dogfood)** | **`PASS` · 0 findings · 43 ms** |
+| **Bắt đúng lỗi thật (Recall)** | **30 / 30 (100.0%)** |
+| **Báo nhầm bẫy an toàn (False Positive)** | **0 / 8 (0.0%)** |
+| **Unit & Integration Tests** | **15 / 15 passed** |
+| **Tự quét chính mình (dogfood)** | **`PASS` · 0 findings** |
 | **Quét SaaS thật (~995 file, 308 routes, Laravel + React)** | **`PASS` · 0 CRITICAL / 0 HIGH · 2.28s** |
 
 ---
@@ -181,14 +193,42 @@ vibecodesecurity scan . --range main..HEAD
 vibecodesecurity scan . --format md --lang vi --out report.md
 vibecodesecurity scan . --format json --out vibecodesecurity-reports/prescan.json
 vibecodesecurity scan . --format sarif --out results.sarif
+vibecodesecurity scan . --format html --lang vi --out report.html
+vibecodesecurity scan . --format compact
+
+# Thiết lập tương tác (.vibecodesecurity.json + baseline & skill tùy chọn)
+vibecodesecurity init .
 
 # Baseline (CI chỉ chặn lỗi MỚI)
-vibecodesecurity scan . --save-baseline .vibecodesecurity/baseline.json --fail-on none
+vibecodesecurity scan . --save-baseline .vibecodesecurity/baseline.json --baseline-expire-days 90 --fail-on none
 vibecodesecurity scan . --baseline .vibecodesecurity/baseline.json --fail-on high
+
+# Điều phối thêm Semgrep / Trivy (nếu máy có cài)
+vibecodesecurity scan . --with-semgrep --with-trivy
+
+# Dashboard HTML cục bộ (chỉ nghe 127.0.0.1) & MCP Server cho AI agent
+vibecodesecurity report . --serve --port 8765
+vibecodesecurity mcp
 
 # Cài skill AI 1 lệnh
 vibecodesecurity install-skill --tool all   # claude | antigravity | codex | all
 ```
+
+### Phân phối đa nền tảng
+
+- **Docker (không cần cài Python):**
+  ```bash
+  docker run --rm -v "$PWD:/workspace" ghcr.io/nguyenthanhnhatphat/vibecodesecurity scan . --format html --out report.html
+  ```
+- **GitHub Action chính thức (`action.yml`):**
+  ```yaml
+  - uses: nguyenthanhnhatphat/vibecodesecurity@v1
+    with:
+      format: sarif
+      out: vibecodesecurity-results.sarif
+      fail-on: high
+  ```
+- **Homebrew / Scoop / Chocolatey:** xem các manifest sẵn trong [`packaging/homebrew/`](packaging/homebrew/vibecodesecurity.rb), [`packaging/scoop/`](packaging/scoop/vibecodesecurity.json), và [`packaging/chocolatey/`](packaging/chocolatey/vibecodesecurity.nuspec).
 
 ### Bỏ qua cảnh báo giả cục bộ
 
@@ -216,19 +256,24 @@ repos:
 
 | Nhóm | Rule ID | Ngôn ngữ / Framework |
 |---|---|---|
-| Secrets & Cấu hình | `HARDCODED-SECRET` · `AUTH-SESSION-LIFECYCLE` · `TLS-VERIFICATION-DISABLED` · `EXPRESS-MISSING-HELMET-OR-CORS` | Tất cả |
-| Injection & Deserialization | `SQL-INJECTION` (taint-aware) · `COMMAND-INJECTION` · `XSS` · `INSECURE-DESERIALIZATION` (`pickle`, `yaml.load`, `unserialize`, `eval`) · `OPEN-REDIRECT` | PHP, JS/TS, Python, Go |
-| Đăng nhập & Phân quyền | `BROKEN-ACCESS-CONTROL` · `AUTHZ-PATH-PARITY` · `MASS-ASSIGNMENT` · `WEAK-PASSWORD-HASHING` | Laravel, Next.js, Express, FastAPI/Flask |
+| Secrets & Cấu hình | `HARDCODED-SECRET` · `AUTH-SESSION-LIFECYCLE` · `TLS-VERIFICATION-DISABLED` · `EXPRESS-MISSING-HELMET-OR-CORS` · `INSECURE-COOKIE` · `SENSITIVE-DATA-IN-LOGS` | Tất cả |
+| Injection & Deserialization | `SQL-INJECTION` (taint-aware + Python AST) · `COMMAND-INJECTION` · `XSS` · `INSECURE-DESERIALIZATION` (`pickle`, `yaml.load`, `unserialize`, `eval`) · `SSRF` · `PATH-TRAVERSAL` · `XXE` · `PROTOTYPE-POLLUTION` · `UNRESTRICTED-FILE-UPLOAD` · `OPEN-REDIRECT` | PHP, JS/TS, Python, Go |
+| Đăng nhập & Mã hóa | `BROKEN-ACCESS-CONTROL` · `AUTHZ-PATH-PARITY` · `JWT-NONE-ALGORITHM` · `CSRF` · `MASS-ASSIGNMENT` · `WEAK-PASSWORD-HASHING` · `WEAK-CRYPTO` · `WEAK-RANDOMNESS` | Laravel, Next.js (App Router + Server Actions), Express, FastAPI/Flask |
+| IaC & CI/CD | `IAC-DOCKER-ROOT-USER` · `IAC-DOCKER-LATEST-TAG` · `IAC-DOCKER-CURL-PIPE-SH` · `IAC-DOCKER-PRIVILEGED` · `IAC-EXPOSED-DB-PORT` · `CI-GHA-PR-TARGET` · `CI-GHA-SCRIPT-INJECTION` | Dockerfile, docker-compose, GitHub Actions |
 | Multi-Tenant SaaS | `TENANT-ISOLATION` (`withoutGlobalScope`, job/export/report thiếu lọc tenant, `withoutScopedBindings`) | PHP/Laravel, JS/TS, Python, Go |
 | AI / LLM / MCP | `LLM-PROMPT-INJECTION` · `EXCESSIVE-AGENCY` (tool MCP quá quyền & cờ tự duyệt) | JS/TS, Python, Go, PHP |
 | Thư viện (SCA) | `VULNERABLE-DEPENDENCY` (`composer audit`, `npm audit`, `pip-audit`, `govulncheck`) | PHP, Node, Python, Go |
 | Lỗi code & Bug | `BUG-EMPTY-CATCH` · `BUG-BARE-EXCEPT` · `BUG-DEBUG-ARTIFACT` · `BUG-LOCALHOST-HARDCODED` · `CODE-TODO-MARKER` | Tất cả |
-| Mobile & APK/IPA | `MOBILE-DEBUGGABLE` · `MOBILE-CLEARTEXT-TRAFFIC` · `MOBILE-ALLOW-BACKUP` · `MOBILE-IOS-ATS-DISABLED` · `MOBILE-INSECURE-STORAGE` · `MOBILE-WEBVIEW-RISK` · `MOBILE-SENSITIVE-FILE-BUNDLED` | Android, iOS, Flutter, React Native, `.apk`, `.ipa` |
+| Xác thực Server & Backend | `SERVER-CLIENT-TRUSTED-PRICE` · `SERVER-RACE-CONDITION-BALANCE` · `SERVER-WEBHOOK-NO-SIGNATURE` · `SERVER-MISSING-RATE-LIMIT` · `SERVER-GRAPHQL-INTROSPECTION` · `SERVER-BIND-ALL-INTERFACES` | PHP/Laravel, JS/TS, Python, Go |
+| Bảo mật Frontend & UX | `FRONTEND-SECRET-ENV-PREFIX` · `FRONTEND-TOKEN-IN-LOCALSTORAGE` · `FRONTEND-INLINE-HTML-UNSANITIZED` · `FRONTEND-MIXED-CONTENT` · `FRONTEND-REVERSE-TABNABBING` · `FRONTEND-MISSING-CSP-HEADER` | React, Next.js, Vue, Angular, Svelte, HTML |
+| Mobile & APK/IPA | `MOBILE-DEBUGGABLE` · `MOBILE-TEST-ONLY` · `MOBILE-CLEARTEXT-TRAFFIC` · `MOBILE-ALLOW-BACKUP` · `MOBILE-EXPORTED-COMPONENT` · `MOBILE-IOS-ATS-DISABLED` · `MOBILE-IOS-FILE-SHARING` · `MOBILE-TLS-PINNING-BYPASS` · `MOBILE-OBFUSCATION-DISABLED` · `MOBILE-CLIENT-BYPASS-FLAG` · `MOBILE-INSECURE-STORAGE` · `MOBILE-WEBVIEW-RISK` · `MOBILE-SENSITIVE-FILE-BUNDLED` · `MOBILE-SOURCE-MAP-EXPOSED` · `MOBILE-UNOBFUSCATED-BUNDLE` · `MOBILE-EMBEDDED-DATABASE` · `MOBILE-SENSITIVE-ASSET-EXPOSED` · `MOBILE-UNSIGNED-APK` · `MOBILE-MISSING-SSL-PINNING` · `MOBILE-MISSING-INTEGRITY-CHECK` | Android, iOS, Flutter, React Native, `.apk` (AXML), `.ipa` (bplist) |
 
 Kèm bộ checklist AI chuyên sâu trong [`rules/`](rules/):
 - [`rules/saas-authz.md`](rules/saas-authz.md)
 - [`rules/oms-fintech.md`](rules/oms-fintech.md)
 - [`rules/ai-mcp.md`](rules/ai-mcp.md)
+- [`rules/mobile-hardening.md`](rules/mobile-hardening.md)
+- [`rules/server-frontend-hardening.md`](rules/server-frontend-hardening.md)
 
 ---
 

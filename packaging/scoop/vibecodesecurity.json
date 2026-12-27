@@ -1,0 +1,19 @@
+{
+  "version": "1.3.0",
+  "description": "Hybrid static + AI security scanner for web, SaaS, AI/MCP, and mobile APK/IPA apps.",
+  "homepage": "https://github.com/nguyenthanhnhatphat/vibecodesecurity",
+  "license": "MIT",
+  "depends": "python",
+  "url": "https://github.com/nguyenthanhnhatphat/vibecodesecurity/archive/refs/tags/v1.3.0.zip",
+  "hash": "REPLACE_WITH_RELEASE_ZIP_SHA256",
+  "extract_dir": "vibecodesecurity-1.3.0",
+  "installer": {
+    "script": "python -m pip install --no-cache-dir \"$dir\""
+  },
+  "uninstaller": {
+    "script": "python -m pip uninstall -y vibecodesecurity"
+  },
+  "checkver": {
+    "github": "https://github.com/nguyenthanhnhatphat/vibecodesecurity"
+  }
+}

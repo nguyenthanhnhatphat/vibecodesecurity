@@ -9,13 +9,18 @@ IGNORE_MARKER = "vibecodesecurity-ignore"
 
 SECRET_PATTERNS: list[tuple[str, str, re.Pattern[str]]] = [
     ("Stripe Live Key", "CRITICAL", re.compile(r"\bsk_live_[A-Za-z0-9]{20,}\b")),
+    ("Stripe Restricted Key", "CRITICAL", re.compile(r"\brk_live_[A-Za-z0-9]{20,}\b")),
     ("AWS Access Key", "CRITICAL", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("GitHub Token", "CRITICAL", re.compile(r"\b(ghp|gho|ghu|ghs)_[A-Za-z0-9]{30,}\b")),
+    ("GitLab Personal Access Token", "CRITICAL", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b")),
     ("Anthropic API Key", "CRITICAL", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{30,}\b")),
     ("OpenAI API Key", "CRITICAL", re.compile(r"\bsk-[A-Za-z0-9]{40,}\b")),
+    ("HuggingFace Token", "HIGH", re.compile(r"\bhf_[A-Za-z0-9]{30,}\b")),
     ("SendGrid API Key", "CRITICAL", re.compile(r"\bSG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\b")),
     ("Resend API Key", "CRITICAL", re.compile(r"\bre_[A-Za-z0-9]{24,}\b")),
     ("Telegram Bot Token", "CRITICAL", re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b")),
+    ("Slack Webhook URL", "HIGH", re.compile(r"https://hooks\.slack\.com/services/[A-Z0-9]+/[A-Z0-9]+/[A-Za-z0-9]+")),
+    ("Discord Webhook URL", "HIGH", re.compile(r"https://discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]{30,}")),
     ("Google API Key", "HIGH", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
     ("Slack Token", "HIGH", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{20,}\b")),
     ("Private Key Block", "CRITICAL", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
@@ -280,6 +285,38 @@ CODE_RULES: list[tuple[str, str, str, str, str, re.Pattern[str]]] = [
         "Move the connection URI to environment variables and rotate the embedded password.",
         re.compile(r"\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^:/@\s'\"`]+:[^@\s'\"`]{4,}@"),
     ),
+    (
+        "MASS-ASSIGNMENT",
+        "HIGH",
+        "CWE-915",
+        "Ruby on Rails params.permit! allows unrestricted mass assignment",  # vibecodesecurity-ignore
+        "Explicitly allowlist permitted attributes using params.require(:model).permit(:field1, :field2).",
+        re.compile(r"\bparams\.permit!"),
+    ),
+    (
+        "INSECURE-DESERIALIZATION",
+        "HIGH",
+        "CWE-502",
+        "Unsafe Ruby Marshal.load deserialization",
+        "Avoid Marshal.load on untrusted data; use JSON.parse with strict schema validation.",
+        re.compile(r"\bMarshal\.load\s*\("),
+    ),
+    (
+        "COMMAND-INJECTION",
+        "HIGH",
+        "CWE-78",
+        "Java Runtime.exec called with potentially dynamic command string",
+        "Use ProcessBuilder with a discrete argument list and allowlist all dynamic arguments.",
+        re.compile(r"\bRuntime\.getRuntime\(\)\.exec\s*\("),
+    ),
+    (
+        "INSECURE-DESERIALIZATION",
+        "HIGH",
+        "CWE-502",
+        "Unsafe Java ObjectInputStream deserialization",
+        "Avoid ObjectInputStream.readObject() on untrusted input; use JSON/Protobuf with strict typing or ObjectInputFilter.",
+        re.compile(r"\bnew\s+ObjectInputStream\s*\("),
+    ),
 ]
 
 ENV_SECURE_COOKIE_FALSE = re.compile(r"^\s*SESSION_SECURE_COOKIE\s*=\s*false\b", re.IGNORECASE)
@@ -293,12 +330,25 @@ def _is_ignored(lines: list[str], idx: int) -> bool:
     return IGNORE_MARKER in current or IGNORE_MARKER in prev
 
 
+def redact_secret_snippet(text: str, match: re.Match[str]) -> str:
+    """Replace the matched secret value so reports never leak raw credentials."""
+    secret = match.group(0)
+    if "://" in secret and "@" in secret:
+        masked = re.sub(r"(://[^:/@\s]+:)[^@\s]+(@)", r"\1[REDACTED]\2", secret)
+    elif len(secret) > 8:
+        masked = f"{secret[:4]}...[REDACTED]"
+    else:
+        masked = "[REDACTED]"
+    redacted = text[: match.start()] + masked + text[match.end() :]
+    return redacted.strip()[:180]
+
+
 def scan_file_sinks(target: Path, path: Path, content: str | None = None) -> list[Finding]:
     rel = path.relative_to(target).as_posix()
     if rel.startswith(("tests/", "docs/", "rules/", "benchmarks/", "fixtures/")) or rel == "scripts/benchmark.py":
         return []
     is_example_env = path.name in {".env.example", ".env.sample", ".env.template"}
-    is_code = path.suffix.lower() in {".php", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".cs"}
+    is_code = path.suffix.lower() in {".php", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".cs", ".rb", ".java"}
     if not (is_code or is_example_env or path.suffix.lower() in {".yaml", ".yml", ".json", ".ini", ".conf"}):
         return []
 
@@ -350,7 +400,8 @@ def scan_file_sinks(target: Path, path: Path, content: str | None = None) -> lis
         # 2. Hardcoded secrets (skip obvious placeholders)
         if not any(tok in line.upper() for tok in ("EXAMPLE", "PLACEHOLDER", "YOUR_", "CHANGEME")):
             for label, sev, pat in SECRET_PATTERNS:
-                if pat.search(line):
+                m_sec = pat.search(line)
+                if m_sec:
                     findings.append(
                         Finding(
                             rule_id="HARDCODED-SECRET",
@@ -361,7 +412,7 @@ def scan_file_sinks(target: Path, path: Path, content: str | None = None) -> lis
                             title=f"Possible hardcoded secret: {label}",
                             message=f"Detected pattern matching {label} in source code.",
                             fix="Move secret to environment variables / secret manager and rotate immediately if real.",
-                            snippet=stripped[:60] + " ...[redacted]",
+                            snippet=redact_secret_snippet(line, m_sec),
                         )
                     )
 
@@ -402,7 +453,9 @@ def scan_file_sinks(target: Path, path: Path, content: str | None = None) -> lis
         for rule_id, sev, cwe, title, fix, pat in CODE_RULES:
             if is_decl and rule_id in {"COMMAND-INJECTION", "INSECURE-DESERIALIZATION"}:
                 continue
-            if pat.search(line):
+            m_rule = pat.search(line)
+            if m_rule:
+                snip = redact_secret_snippet(line, m_rule) if rule_id == "HARDCODED-SECRET" else stripped[:180]
                 findings.append(
                     Finding(
                         rule_id=rule_id,
@@ -413,7 +466,7 @@ def scan_file_sinks(target: Path, path: Path, content: str | None = None) -> lis
                         title=title,
                         message=f"Static sink match in {rel}:{idx} — verify L1 untrusted data flow and protections.",
                         fix=fix,
-                        snippet=stripped[:180],
+                        snippet=snip,
                     )
                 )
 

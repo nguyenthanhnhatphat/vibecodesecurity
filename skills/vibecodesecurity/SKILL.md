@@ -19,6 +19,8 @@ description: Hybrid security scanner for vibe-coded SaaS, OMS, and AI/MCP apps. 
    - Always check `rules/saas-authz.md` if `has_multi_tenant` is `true`
    - Always check `rules/oms-fintech.md` if the repo has orders, payments, stock, debts, returns, or reconciliation
    - Load `rules/ai-mcp.md` **only** if `has_ai_mcp` is `true`
+   - Load `rules/mobile-hardening.md` if scanning `.apk`/`.ipa` or if `frameworks`/languages include mobile (`dart`, `kotlin`, `swift`, Android/iOS/Flutter/React Native)
+   - Always check `rules/server-frontend-hardening.md` for web/API apps to verify server-side enforcement and safe frontend UX
 
 3. **Verify each pre-scan finding with L1–L4 data-flow reasoning:**
    - **L1 (Untrusted):** request body/query/headers, webhooks, uploaded files, external API responses

@@ -28,6 +28,10 @@ SYSTEM_PROMPT_CONCAT_RE = re.compile(
     re.IGNORECASE,
 )
 
+AI_UNSAFE_FLAG_RE = re.compile(
+    r"\b(?:trust_remote_code|allow_dangerous_deserialization|dangerouslySkipPermissions)\s*[:=]\s*(?:True|true)\b"
+)
+
 TENANT_BYPASS_SCOPE_RE = re.compile(r"withoutGlobalScopes?\s*\(")  # vibecodesecurity-ignore
 
 BG_TENANT_QUERY_RE = re.compile(
@@ -120,6 +124,23 @@ def scan_ai_mcp_file(target: Path, path: Path, content: str | None = None) -> li
                     title="Dynamic interpolation inside system prompt",
                     message="Interpolating external/DB text (notes, comments, tickets) into system prompts enables indirect prompt injection.",
                     fix="Keep system instructions static, place untrusted data in a delimited user/data message, and instruct the model to treat it as data only.",
+                    snippet=stripped[:180],
+                    source="ai-mcp",
+                )
+            )
+
+        # 4. Dangerous AI/ML deserialization or remote code flags
+        if AI_UNSAFE_FLAG_RE.search(line):
+            findings.append(
+                Finding(
+                    rule_id="EXCESSIVE-AGENCY",
+                    severity="HIGH",
+                    file=rel,
+                    line=idx,
+                    cwe="CWE-502",
+                    title="Unsafe AI/ML execution flag enabled",
+                    message="Enabling trust_remote_code, allow_dangerous_deserialization, or dangerouslySkipPermissions can execute arbitrary code or bypass safety gates.",
+                    fix="Disable these flags or isolate execution inside a strictly sandboxed environment.",
                     snippet=stripped[:180],
                     source="ai-mcp",
                 )

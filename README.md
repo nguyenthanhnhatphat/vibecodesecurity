@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/version-v1.2.0-2ea44f" alt="Version 1.2.0">
+  <img src="https://img.shields.io/badge/version-v1.3.0-2ea44f" alt="Version 1.3.0">
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776ab" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/dependencies-zero-2ea44f" alt="Zero Dependencies">
   <img src="https://img.shields.io/badge/SARIF-v2.1.0-orange" alt="SARIF v2.1.0">
@@ -32,6 +32,16 @@
 
 ---
 
+## One-Prompt AI Audit (Just Paste the Repo URL)
+
+You don't need to install anything first — just tell **Claude Code, Codex, Antigravity, or Cursor**:
+
+> *"Use https://github.com/nguyenthanhnhatphat/vibecodesecurity to scan this repo for security vulnerabilities and report findings with fixes."*
+
+Any AI agent automatically reads [`AGENTS.md`](AGENTS.md), runs the fast local Python pre-scanner (zero dependencies, 0 extra tokens), loads only the matching rule packs, and verifies the results.
+
+---
+
 ## What `vibecodesecurity` does
 
 - **Runs in ~2 seconds with 0 LLM tokens:** a zero-dependency Python 3.10+ pre-scanner maps your repository before any AI reads a single line of code.
@@ -39,7 +49,9 @@
 - **Catches the most expensive SaaS bugs:** multi-tenant leaks (`withoutGlobalScope()`, `withoutScopedBindings()`, background jobs/exports/reports querying DB without tenant filters), money/stock race conditions, and cross-path permission mismatches.
 - **Catches AI & MCP vulnerabilities:** indirect prompt injection inside system prompts, high-privilege MCP tools lacking human confirmation, and dangerous tool schemas that let the LLM pass `confirmed: true` itself.
 - **Checks dependencies automatically:** invokes local `composer audit`, `npm audit` (including nested lockfiles like `bridge/`), `pip-audit`, and `govulncheck` when installed.
-- **Built for real CI/CD:** outputs **Markdown (`vi`/`en`)**, **JSON**, and **SARIF v2.1.0** (plugs straight into **GitHub Security → Code scanning**), supports **fingerprint baselines** with expiry, **`--staged` / `--diff` / `--range`**, **pre-commit hooks**, and inline suppressions (`// vibecodesecurity-ignore`).
+- **Built for real CI/CD:** outputs **Markdown (`vi`/`en`)**, **JSON**, **SARIF v2.1.0** (plugs straight into **GitHub Security → Code scanning**), and **compact** (1-line/finding), supports **content-based fingerprint baselines** with `--baseline-expire-days`, **`.vibecodesecurity.json`** project config, **`--staged` / `--diff` / `--range`**, **pre-commit hooks**, and inline suppressions (`// vibecodesecurity-ignore`).
+- **Python AST & IaC scanning:** zero-dependency stdlib AST checks for multi-line Python sinks, plus **Dockerfile**, **docker-compose**, and **GitHub Actions** workflow checks.
+- **Next.js Server Actions & multi-line Laravel routes:** flags `'use server'` actions missing auth checks and handles multi-line chained `->middleware()` routes accurately.
 - **Auto-drafts project context:** generates `.vibecodesecurity/context.draft.md` automatically from your detected stack, roles, and ungated routes.
 - **100% local:** never uploads your source code to any external server.
 
@@ -141,10 +153,10 @@ Self-contained multi-language benchmark (`python3 scripts/benchmark.py`) coverin
 
 | Metric | Result |
 |---|---|
-| **Recall (True Positives)** | **25 / 25 (100.0%)** |
-| **False Positive Rate (Safe Decoys)** | **0 / 7 (0.0%)** |
-| **Unit & Integration Tests** | **4 / 4 passed (0.086s)** |
-| **Self-scan (dogfood `vibecodesecurity`)** | **`PASS` · 0 findings · 43 ms** |
+| **Recall (True Positives)** | **30 / 30 (100.0%)** |
+| **False Positive Rate (Safe Decoys)** | **0 / 8 (0.0%)** |
+| **Unit & Integration Tests** | **15 / 15 passed** |
+| **Self-scan (dogfood `vibecodesecurity`)** | **`PASS` · 0 findings** |
 | **Real SaaS scan (~995 files, 308 routes, Laravel + React)** | **`PASS` · 0 CRITICAL / 0 HIGH · 2.28s** |
 
 Run the benchmark yourself:
@@ -188,14 +200,42 @@ vibecodesecurity scan . --range main..HEAD
 vibecodesecurity scan . --format md --lang en --out report.md
 vibecodesecurity scan . --format json --out vibecodesecurity-reports/prescan.json
 vibecodesecurity scan . --format sarif --out results.sarif
+vibecodesecurity scan . --format html --lang en --out report.html
+vibecodesecurity scan . --format compact
+
+# Interactive project setup (.vibecodesecurity.json + optional baseline & skill)
+vibecodesecurity init .
 
 # Baseline (CI fails only on NEW vulnerabilities)
-vibecodesecurity scan . --save-baseline .vibecodesecurity/baseline.json --fail-on none
+vibecodesecurity scan . --save-baseline .vibecodesecurity/baseline.json --baseline-expire-days 90 --fail-on none
 vibecodesecurity scan . --baseline .vibecodesecurity/baseline.json --fail-on high
+
+# Optional Semgrep / Trivy orchestration
+vibecodesecurity scan . --with-semgrep --with-trivy
+
+# Local HTML dashboard (bound to 127.0.0.1) & MCP stdio server for AI agents
+vibecodesecurity report . --serve --port 8765
+vibecodesecurity mcp
 
 # One-command AI skill installer
 vibecodesecurity install-skill --tool all   # claude | antigravity | codex | all
 ```
+
+### Cross-Platform Distribution
+
+- **Docker (no Python needed):**
+  ```bash
+  docker run --rm -v "$PWD:/workspace" ghcr.io/nguyenthanhnhatphat/vibecodesecurity scan . --format html --out report.html
+  ```
+- **GitHub Action (official `action.yml`):**
+  ```yaml
+  - uses: nguyenthanhnhatphat/vibecodesecurity@v1
+    with:
+      format: sarif
+      out: vibecodesecurity-results.sarif
+      fail-on: high
+  ```
+- **Homebrew / Scoop / Chocolatey manifests:** ready in [`packaging/homebrew/`](packaging/homebrew/vibecodesecurity.rb), [`packaging/scoop/`](packaging/scoop/vibecodesecurity.json), and [`packaging/chocolatey/`](packaging/chocolatey/vibecodesecurity.nuspec).
 
 ### Inline Suppressions
 
@@ -236,19 +276,24 @@ repos:
 
 | Category | Rule IDs | Languages / Frameworks |
 |---|---|---|
-| Secrets & Config | `HARDCODED-SECRET` · `AUTH-SESSION-LIFECYCLE` · `TLS-VERIFICATION-DISABLED` · `EXPRESS-MISSING-HELMET-OR-CORS` | All |
-| Injection & Deserialization | `SQL-INJECTION` (taint-aware) · `COMMAND-INJECTION` · `XSS` · `INSECURE-DESERIALIZATION` (`pickle`, `yaml.load`, `unserialize`, `eval`) · `OPEN-REDIRECT` | PHP, JS/TS, Python, Go |
-| Auth & Access Control | `BROKEN-ACCESS-CONTROL` · `AUTHZ-PATH-PARITY` · `MASS-ASSIGNMENT` · `WEAK-PASSWORD-HASHING` | Laravel, Next.js, Express, FastAPI/Flask |
+| Secrets & Config | `HARDCODED-SECRET` · `AUTH-SESSION-LIFECYCLE` · `TLS-VERIFICATION-DISABLED` · `EXPRESS-MISSING-HELMET-OR-CORS` · `INSECURE-COOKIE` · `SENSITIVE-DATA-IN-LOGS` | All |
+| Injection & Deserialization | `SQL-INJECTION` (taint-aware + Python AST) · `COMMAND-INJECTION` · `XSS` · `INSECURE-DESERIALIZATION` (`pickle`, `yaml.load`, `unserialize`, `eval`) · `SSRF` · `PATH-TRAVERSAL` · `XXE` · `PROTOTYPE-POLLUTION` · `UNRESTRICTED-FILE-UPLOAD` · `OPEN-REDIRECT` | PHP, JS/TS, Python, Go |
+| Auth & Crypto | `BROKEN-ACCESS-CONTROL` · `AUTHZ-PATH-PARITY` · `JWT-NONE-ALGORITHM` · `CSRF` · `MASS-ASSIGNMENT` · `WEAK-PASSWORD-HASHING` · `WEAK-CRYPTO` · `WEAK-RANDOMNESS` | Laravel, Next.js (App Router + Server Actions), Express, FastAPI/Flask |
+| IaC & CI/CD | `IAC-DOCKER-ROOT-USER` · `IAC-DOCKER-LATEST-TAG` · `IAC-DOCKER-CURL-PIPE-SH` · `IAC-DOCKER-PRIVILEGED` · `IAC-EXPOSED-DB-PORT` · `CI-GHA-PR-TARGET` · `CI-GHA-SCRIPT-INJECTION` | Dockerfile, docker-compose, GitHub Actions |
 | Multi-Tenant SaaS | `TENANT-ISOLATION` (`withoutGlobalScope`, unscoped jobs/exports/reports, `withoutScopedBindings`) | PHP/Laravel, JS/TS, Python, Go |
 | AI / LLM / MCP | `LLM-PROMPT-INJECTION` · `EXCESSIVE-AGENCY` (MCP tool sprawl & LLM self-confirm flags) | JS/TS, Python, Go, PHP |
 | Dependencies (SCA) | `VULNERABLE-DEPENDENCY` (`composer audit`, `npm audit`, `pip-audit`, `govulncheck`) | PHP, Node, Python, Go |
 | Code Quality & Bugs | `BUG-EMPTY-CATCH` · `BUG-BARE-EXCEPT` · `BUG-DEBUG-ARTIFACT` · `BUG-LOCALHOST-HARDCODED` · `CODE-TODO-MARKER` | All |
-| Mobile & APK/IPA | `MOBILE-DEBUGGABLE` · `MOBILE-CLEARTEXT-TRAFFIC` · `MOBILE-ALLOW-BACKUP` · `MOBILE-IOS-ATS-DISABLED` · `MOBILE-INSECURE-STORAGE` · `MOBILE-WEBVIEW-RISK` · `MOBILE-SENSITIVE-FILE-BUNDLED` | Android, iOS, Flutter, React Native, `.apk`, `.ipa` |
+| Server & Backend Verification | `SERVER-CLIENT-TRUSTED-PRICE` · `SERVER-RACE-CONDITION-BALANCE` · `SERVER-WEBHOOK-NO-SIGNATURE` · `SERVER-MISSING-RATE-LIMIT` · `SERVER-GRAPHQL-INTROSPECTION` · `SERVER-BIND-ALL-INTERFACES` | PHP/Laravel, JS/TS, Python, Go |
+| Frontend Security & UX | `FRONTEND-SECRET-ENV-PREFIX` · `FRONTEND-TOKEN-IN-LOCALSTORAGE` · `FRONTEND-INLINE-HTML-UNSANITIZED` · `FRONTEND-MIXED-CONTENT` · `FRONTEND-REVERSE-TABNABBING` · `FRONTEND-MISSING-CSP-HEADER` | React, Next.js, Vue, Angular, Svelte, HTML |
+| Mobile & APK/IPA | `MOBILE-DEBUGGABLE` · `MOBILE-TEST-ONLY` · `MOBILE-CLEARTEXT-TRAFFIC` · `MOBILE-ALLOW-BACKUP` · `MOBILE-EXPORTED-COMPONENT` · `MOBILE-IOS-ATS-DISABLED` · `MOBILE-IOS-FILE-SHARING` · `MOBILE-TLS-PINNING-BYPASS` · `MOBILE-OBFUSCATION-DISABLED` · `MOBILE-CLIENT-BYPASS-FLAG` · `MOBILE-INSECURE-STORAGE` · `MOBILE-WEBVIEW-RISK` · `MOBILE-SENSITIVE-FILE-BUNDLED` · `MOBILE-SOURCE-MAP-EXPOSED` · `MOBILE-UNOBFUSCATED-BUNDLE` · `MOBILE-EMBEDDED-DATABASE` · `MOBILE-SENSITIVE-ASSET-EXPOSED` · `MOBILE-UNSIGNED-APK` · `MOBILE-MISSING-SSL-PINNING` · `MOBILE-MISSING-INTEGRITY-CHECK` | Android, iOS, Flutter, React Native, `.apk` (AXML), `.ipa` (bplist) |
 
 Plus deep AI checklist rule packs in [`rules/`](rules/):
 - [`rules/saas-authz.md`](rules/saas-authz.md)
 - [`rules/oms-fintech.md`](rules/oms-fintech.md)
 - [`rules/ai-mcp.md`](rules/ai-mcp.md)
+- [`rules/mobile-hardening.md`](rules/mobile-hardening.md)
+- [`rules/server-frontend-hardening.md`](rules/server-frontend-hardening.md)
 
 ---
 

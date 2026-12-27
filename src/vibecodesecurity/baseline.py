@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from .models import Finding
@@ -27,8 +27,9 @@ def load_baseline(path: Path) -> set[str]:
     return active
 
 
-def save_baseline(path: Path, findings: list[Finding]) -> None:
+def save_baseline(path: Path, findings: list[Finding], expire_days: int | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    expires_val = (date.today() + timedelta(days=expire_days)).isoformat() if expire_days and expire_days > 0 else None
     payload = {
         "tool": "vibecodesecurity",
         "generated": date.today().isoformat(),
@@ -39,7 +40,7 @@ def save_baseline(path: Path, findings: list[Finding]) -> None:
                 "file": f.file,
                 "line": f.line,
                 "reason": "baselined",
-                "expires": None,
+                "expires": expires_val,
             }
             for f in findings
         ],

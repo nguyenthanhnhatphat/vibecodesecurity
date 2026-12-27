@@ -1,0 +1,5 @@
+$ErrorActionPreference = 'Stop'
+$version = '1.3.0'
+$url = "https://github.com/nguyenthanhnhatphat/vibecodesecurity/archive/refs/tags/v$version.zip"
+
+python -m pip install --no-cache-dir $url

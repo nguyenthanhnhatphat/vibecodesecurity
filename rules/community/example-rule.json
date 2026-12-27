@@ -1,0 +1,14 @@
+{
+  "rules": [
+    {
+      "id": "COMMUNITY-CONSOLE-TRACE",
+      "severity": "LOW",
+      "cwe": "CWE-489",
+      "pattern": "\\bconsole\\.trace\\s*\\(",
+      "extensions": [".js", ".ts", ".jsx", ".tsx"],
+      "title": "Leftover console.trace() call",
+      "message": "console.trace() may expose internal call stacks in browser consoles.",
+      "fix": "Remove console.trace() or guard it behind a development-only check."
+    }
+  ]
+}

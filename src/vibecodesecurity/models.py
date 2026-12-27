@@ -25,7 +25,9 @@ class Finding:
     def __post_init__(self) -> None:
         self.severity = self.severity.upper()
         if not self.fingerprint:
-            raw = f"{self.rule_id}|{self.file}|{self.line}|{self.title}"
+            norm_snip = " ".join(self.snippet.split()) if self.snippet else ""
+            anchor = norm_snip if norm_snip else f"{self.line}|{self.title}"
+            raw = f"{self.rule_id}|{self.file}|{anchor}"
             self.fingerprint = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
     def to_dict(self) -> dict[str, Any]:
