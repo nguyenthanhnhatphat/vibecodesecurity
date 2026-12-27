@@ -70,17 +70,26 @@ PUBLIC_ENV_SECRET_RE = re.compile(
     r"\b(?:NEXT_PUBLIC|VITE|REACT_APP|NUXT_PUBLIC|EXPO_PUBLIC)_[A-Z0-9_]*"
     r"(?:SECRET|PRIVATE_KEY|SERVICE_ROLE|MASTER_KEY|PASSWORD|DB_URL|DATABASE_URL|API_SECRET)\b"
 )
+POSTMESSAGE_LISTENER_RE = re.compile(r"addEventListener\s*\(\s*['\"]message['\"]")
+INSECURE_WS_RE = re.compile(r"new\s+WebSocket\s*\(\s*['\"`]ws://(?!localhost|127\.0\.0\.1)", re.IGNORECASE)
+COOKIE_INSECURE_FLAG_RE = re.compile(
+    r"\b(?:SESSION_COOKIE_SECURE|CSRF_COOKIE_SECURE)\s*=\s*False\b|"
+    r"['\"]?secure['\"]?\s*[:=]\s*false\b",
+    re.IGNORECASE,
+)
 
 SKIP_PREFIXES = ("tests/", "docs/", "rules/", "benchmarks/", "fixtures/", "scripts/")
 
 
 def scan_web_hardening(target: Path, path: Path, content: str | None = None) -> list[Finding]:
-    """Detect server-side verification gaps and frontend security/UX issues."""
+    """Detect server-side verification gaps, web deploy misconfigs, and frontend security/UX issues."""
     rel = path.relative_to(target).as_posix()
     if rel.startswith(SKIP_PREFIXES):
         return []
+    name_lower = path.name.lower()
     ext = path.suffix.lower()
-    if ext not in {".php", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".html", ".vue", ".svelte"}:
+    is_deploy_cfg = name_lower in {"nginx.conf", "vercel.json", "netlify.toml", "_headers", ".htaccess", "caddyfile"}
+    if not is_deploy_cfg and ext not in {".php", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".html", ".vue", ".svelte"}:
         return []
     if path.name.endswith((".test.ts", ".test.tsx", ".spec.ts", ".spec.js")):
         return []
@@ -102,6 +111,75 @@ def scan_web_hardening(target: Path, path: Path, content: str | None = None) -> 
         cur = lines[idx - 1]
         prev = lines[idx - 2] if idx >= 2 else ""
         return "vibecodesecurity-ignore" in cur or "vibecodesecurity-ignore" in prev
+
+    # Deploy / web server config checks (nginx.conf, vercel.json, netlify.toml, _headers, .htaccess)
+    if is_deploy_cfg:
+        lower_content = content.lower()
+        if name_lower == "nginx.conf":
+            if "autoindex on" in lower_content:
+                findings.append(
+                    Finding(
+                        rule_id="WEB-DIR-LISTING-ENABLED",
+                        severity="MEDIUM",
+                        file=rel,
+                        line=1,
+                        cwe="CWE-548",
+                        title="Nginx directory listing enabled (autoindex on)",
+                        message="Directory listing exposes internal files and backups to visitors.",
+                        fix="Set `autoindex off;` in Nginx server/location blocks.",
+                        snippet="autoindex on",
+                        source="web-config",
+                    )
+                )
+            if "server_tokens off" not in lower_content:
+                findings.append(
+                    Finding(
+                        rule_id="WEB-SERVER-TOKENS-EXPOSED",
+                        severity="LOW",
+                        file=rel,
+                        line=1,
+                        cwe="CWE-200",
+                        title="Nginx does not disable version banner (server_tokens off)",
+                        message="Advertising exact Nginx version numbers helps attackers target known CVEs.",
+                        fix="Add `server_tokens off;` inside the `http` or `server` block.",
+                        snippet="missing server_tokens off",
+                        source="web-config",
+                    )
+                )
+        elif name_lower == ".htaccess" and re.search(r"options\s+[^\n]*\+indexes", lower_content):
+            findings.append(
+                Finding(
+                    rule_id="WEB-DIR-LISTING-ENABLED",
+                    severity="MEDIUM",
+                    file=rel,
+                    line=1,
+                    cwe="CWE-548",
+                    title="Apache directory listing enabled (Options +Indexes)",
+                    message="Directory listing exposes internal files to visitors.",
+                    fix="Replace with `Options -Indexes` in `.htaccess`.",
+                    snippet="Options +Indexes",
+                    source="web-config",
+                )
+            )
+        if name_lower in {"nginx.conf", "vercel.json", "netlify.toml", "_headers"}:
+            if "content-security-policy" not in lower_content:
+                findings.append(
+                    Finding(
+                        rule_id="FRONTEND-MISSING-CSP-HEADER",
+                        severity="INFO",
+                        file=rel,
+                        line=1,
+                        cwe="CWE-693",
+                        title=f"{path.name} does not define a Content-Security-Policy header",
+                        message="Adding CSP, HSTS, X-Content-Type-Options, and Referrer-Policy significantly reduces XSS and clickjacking risk.",
+                        fix=f"Add security response headers (CSP, HSTS, X-Content-Type-Options: nosniff, Referrer-Policy) in {path.name}.",
+                        snippet="missing CSP header",
+                        source="web-config",
+                    )
+                )
+        return findings
+
+    file_has_postmsg_origin = ".origin" in content
 
     for idx, line in enumerate(lines, start=1):
         stripped = line.strip()
@@ -256,6 +334,57 @@ def scan_web_hardening(target: Path, path: Path, content: str | None = None) -> 
                     title='External link with target="_blank" missing rel="noopener noreferrer"',
                     message="Opened tabs may retain window.opener access in older browsers or webviews.",
                     fix='Add rel="noopener noreferrer" to every <a target="_blank"> link.',
+                    snippet=stripped[:180],
+                    source="web-hardening",
+                )
+            )
+
+        # 10. postMessage listener missing origin check
+        if not file_has_postmsg_origin and POSTMESSAGE_LISTENER_RE.search(line):
+            findings.append(
+                Finding(
+                    rule_id="FRONTEND-POSTMESSAGE-NO-ORIGIN",
+                    severity="HIGH",
+                    file=rel,
+                    line=idx,
+                    cwe="CWE-346",
+                    title="window message listener lacks event.origin validation",
+                    message="Accepting postMessage events without checking event.origin lets malicious sites inject commands or steal data.",
+                    fix="Always verify `if (event.origin !== 'https://trusted.example.com') return;` at the top of the message handler.",
+                    snippet=stripped[:180],
+                    source="web-hardening",
+                )
+            )
+
+        # 11. Insecure WebSocket ws://
+        if INSECURE_WS_RE.search(line):
+            findings.append(
+                Finding(
+                    rule_id="FRONTEND-INSECURE-WEBSOCKET",
+                    severity="MEDIUM",
+                    file=rel,
+                    line=idx,
+                    cwe="CWE-319",
+                    title="Plaintext WebSocket (ws://) connection detected",
+                    message="Unencrypted ws:// traffic can be intercepted or modified in transit.",
+                    fix="Use TLS-encrypted `wss://` in production.",
+                    snippet=stripped[:180],
+                    source="web-hardening",
+                )
+            )
+
+        # 12. Insecure cookie/session Secure flag disabled
+        if COOKIE_INSECURE_FLAG_RE.search(line) and "http" not in line.lower():
+            findings.append(
+                Finding(
+                    rule_id="WEB-COOKIE-INSECURE-FLAG",
+                    severity="MEDIUM",
+                    file=rel,
+                    line=idx,
+                    cwe="CWE-614",
+                    title="Session or CSRF cookie disables Secure flag",
+                    message="Cookies without Secure can be transmitted over plaintext HTTP and hijacked.",
+                    fix="Set `secure: true` / `SESSION_COOKIE_SECURE = True` / `CSRF_COOKIE_SECURE = True` in production.",
                     snippet=stripped[:180],
                     source="web-hardening",
                 )

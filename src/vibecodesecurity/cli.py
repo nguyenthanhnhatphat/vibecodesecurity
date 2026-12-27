@@ -28,13 +28,15 @@ from .routes_php import analyze_laravel_routes
 from .sca import run_local_sca
 from .scanner import detect_stack, git_changed_files, git_info, iter_source_files
 from .sinks import scan_file_sinks
+from .url_check import check_live_url, format_url_check
 from .web_hardening import scan_web_hardening
 
 READ_EXTS = {
     ".php", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".cs",
     ".kt", ".java", ".swift", ".dart", ".xml", ".plist", ".m", ".mm", ".yml", ".yaml",
-    ".gradle", ".kts", ".html", ".vue", ".svelte",
+    ".gradle", ".kts", ".html", ".vue", ".svelte", ".json", ".toml", ".conf",
 }
+SPECIAL_READ_NAMES = {"dockerfile", "nginx.conf", "vercel.json", "netlify.toml", "_headers", ".htaccess", "caddyfile"}
 
 
 def run_scan(
@@ -95,8 +97,12 @@ def run_scan(
     for f in files:
         content: str | None = None
         name_lower = f.name.lower()
-        is_dockerfile = name_lower == "dockerfile" or name_lower.startswith("dockerfile.") or name_lower.endswith(".dockerfile")
-        if f.suffix.lower() in READ_EXTS or is_dockerfile:
+        is_special = (
+            name_lower in SPECIAL_READ_NAMES
+            or name_lower.startswith("dockerfile.")
+            or name_lower.endswith(".dockerfile")
+        )
+        if f.suffix.lower() in READ_EXTS or is_special:
             try:
                 content = f.read_text(encoding="utf-8", errors="ignore")
                 file_cache[f] = content
@@ -302,6 +308,11 @@ def main(argv: list[str] | None = None) -> int:
     rep_p.add_argument("--port", type=int, default=8765, help="Local port (default: 8765)")
     rep_p.add_argument("--lang", choices=["vi", "en"], default="vi")
 
+    url_p = sub.add_parser("check-url", help="Passive read-only HTTP header, cookie, and CORS check for a website URL")
+    url_p.add_argument("url", help="Target website URL (e.g. https://example.com)")
+    url_p.add_argument("--format", choices=["md", "json"], default="md")
+    url_p.add_argument("--timeout", type=int, default=10)
+
     sub.add_parser("version", help="Print version")
 
     args = parser.parse_args(argv)
@@ -316,6 +327,12 @@ def main(argv: list[str] | None = None) -> int:
         return serve_mcp()
     if args.command == "report":
         return serve_report_dashboard(Path(args.target), port=args.port, lang=args.lang)
+    if args.command == "check-url":
+        report = check_live_url(args.url, timeout=args.timeout)
+        print(format_url_check(report, fmt=args.format), end="")
+        if "error" in report:
+            return 2
+        return 1 if report.get("verdict") == "FAIL" else 0
     if args.command != "scan":
         parser.print_help()
         return 0

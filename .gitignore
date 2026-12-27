@@ -1,0 +1,19 @@
+# Reports & private per-project rules (never commit!)
+vibecodesecurity-reports/
+.vibecodesecurity/private-rules.json
+.vibecodesecurity/context.draft.md
+vbsec-reports/
+
+# Python build / cache
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+
+# OS & editor junk
+.DS_Store
+.idea/
+.vscode/

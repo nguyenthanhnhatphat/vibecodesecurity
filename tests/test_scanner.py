@@ -312,8 +312,9 @@ server.tool('approve_payment', {
             # Mobile prev-line ignore must suppress
             self.assertNotIn("MOBILE-DEBUGGABLE", rules)
             # Compact format output works
+            from vibecodesecurity import __version__
             compact = render_compact(res)
-            self.assertIn("vibecodesecurity 1.3.0", compact)
+            self.assertIn(f"vibecodesecurity {__version__}", compact)
 
     def test_v13_baseline_expiry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -688,6 +689,70 @@ server.tool('approve_payment', {
             assert call_resp is not None
             payload = json.loads(call_resp["result"]["content"][0]["text"])
             self.assertGreater(len(payload["findings"]), 0)
+
+    def test_v14_web_configs_browser_sinks_and_check_url(self) -> None:
+        import http.server
+        import socketserver
+        import threading
+
+        from vibecodesecurity.url_check import check_live_url
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "nginx.conf").write_text("server { autoindex on; }\n", encoding="utf-8")
+            (root / ".htaccess").write_text("Options +Indexes\n", encoding="utf-8")
+            (root / "vercel.json").write_text('{"rewrites":[]}\n', encoding="utf-8")
+            (root / "app.js").write_text(
+                "window.addEventListener('message', (e) => doAction(e.data));\n"
+                "const ws = new WebSocket('ws://api.example.com/ws');\n",
+                encoding="utf-8",
+            )
+            (root / "settings.py").write_text("SESSION_COOKIE_SECURE = False\n", encoding="utf-8")
+            # Safe decoy: postMessage with origin check
+            (root / "safe_msg.js").write_text(
+                "window.addEventListener('message', (e) => { if (e.origin !== 'https://ok.com') return; });\n",
+                encoding="utf-8",
+            )
+
+            res = run_scan(root, run_sca=False, write_context_draft=False)
+            rules = {f.rule_id for f in res.findings}
+            self.assertIn("WEB-DIR-LISTING-ENABLED", rules)
+            self.assertIn("WEB-SERVER-TOKENS-EXPOSED", rules)
+            self.assertIn("FRONTEND-MISSING-CSP-HEADER", rules)
+            self.assertIn("FRONTEND-POSTMESSAGE-NO-ORIGIN", rules)
+            self.assertIn("FRONTEND-INSECURE-WEBSOCKET", rules)
+            self.assertIn("WEB-COOKIE-INSECURE-FLAG", rules)
+            self.assertFalse(any(f.file == "safe_msg.js" for f in res.findings))
+
+        # Test passive check-url against a local mock HTTP server
+        class _MockHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                self.send_response(200)
+                self.send_header("Access-Control-Allow-Origin", "https://evil.example.invalid")
+                self.send_header("Access-Control-Allow-Credentials", "true")
+                self.send_header("Set-Cookie", "sid=abc123")
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+                return
+
+        socketserver.TCPServer.allow_reuse_address = True
+        with socketserver.TCPServer(("127.0.0.1", 0), _MockHandler) as httpd:
+            port = httpd.server_address[1]
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            try:
+                rep = check_live_url(f"http://127.0.0.1:{port}/")
+            finally:
+                httpd.shutdown()
+        url_rules = {f["rule_id"] for f in rep["findings"]}
+        self.assertEqual(rep["verdict"], "FAIL")
+        self.assertIn("WEB-NO-HTTPS", url_rules)
+        self.assertIn("WEB-CORS-REFLECTED-ORIGIN", url_rules)
+        self.assertIn("INSECURE-COOKIE", url_rules)
+        self.assertIn("WEB-COOKIE-MISSING-SAMESITE", url_rules)
+        self.assertIn("WEB-MISSING-HEADER-CONTENT-SECURITY-POLICY", url_rules)
 
 
 if __name__ == "__main__":

@@ -3,8 +3,8 @@ class Vibecodesecurity < Formula
 
   desc "Hybrid static + AI security scanner for web, SaaS, AI/MCP, and mobile APK/IPA apps"
   homepage "https://github.com/nguyenthanhnhatphat/vibecodesecurity"
-  url "https://github.com/nguyenthanhnhatphat/vibecodesecurity/archive/refs/tags/v1.3.0.tar.gz"
-  # Replace with the actual SHA256 after publishing the v1.3.0 GitHub release tarball:
+  url "https://github.com/nguyenthanhnhatphat/vibecodesecurity/archive/refs/tags/v1.4.0.tar.gz"
+  # Replace with the actual SHA256 after publishing the v1.4.0 GitHub release tarball:
   sha256 "REPLACE_WITH_RELEASE_TARBALL_SHA256"
   license "MIT"
 
@@ -15,6 +15,6 @@ class Vibecodesecurity < Formula
   end
 
   test do
-    assert_match "vibecodesecurity 1.3.0", shell_output("#{bin}/vibecodesecurity version")
+    assert_match "vibecodesecurity 1.4.0", shell_output("#{bin}/vibecodesecurity version")
   end
 end
