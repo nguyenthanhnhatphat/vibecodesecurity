@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from typing import Any
 
-from .models import SEVERITY_ORDER, ScanResult
+from .models import SEVERITY_ORDER, Finding, ScanResult
 
 SARIF_LEVEL = {
     "CRITICAL": "error",
@@ -11,6 +12,14 @@ SARIF_LEVEL = {
     "MEDIUM": "warning",
     "LOW": "note",
     "INFO": "note",
+}
+
+SEV_ICON = {
+    "CRITICAL": "🔴",
+    "HIGH": "🟠",
+    "MEDIUM": "🟡",
+    "LOW": "🔵",
+    "INFO": "⚪",
 }
 
 
@@ -69,6 +78,30 @@ def render_sarif(result: ScanResult) -> str:
     return json.dumps(sarif, indent=2, ensure_ascii=False) + "\n"
 
 
+def _render_finding_block(index: int, f: Finding, vi: bool) -> list[str]:
+    icon = SEV_ICON.get(f.severity, "⚪")
+    cwe_tag = f" · `{f.cwe}`" if f.cwe else ""
+    out = [
+        f"### {icon} [{index}] {f.severity} — `{f.rule_id}` ({f.file}:{f.line})",
+        "",
+        f"- **{'Vị trí dòng code' if vi else 'Location'}:** `{f.file}:{f.line}`{cwe_tag} · source: `{f.source}` · fingerprint: `{f.fingerprint}`",
+        f"- **{'Mô tả lỗi' if vi else 'Finding'}:** {f.title}",
+        f"- **{'Chi tiết' if vi else 'Details'}:** {f.message}",
+    ]
+    if f.snippet:
+        out.extend([
+            f"- **{'Đoạn code bị phát hiện' if vi else 'Code snippet'}:**",
+            "```text",
+            f"{f.line:>5} | {f.snippet}",
+            "```",
+        ])
+    out.extend([
+        f"- **{'Cách khắc phục' if vi else 'Remediation'}:** {f.fix}",
+        "",
+    ])
+    return out
+
+
 def render_markdown(result: ScanResult, lang: str = "vi") -> str:
     vi = lang == "vi"
     c = result.counts
@@ -79,10 +112,10 @@ def render_markdown(result: ScanResult, lang: str = "vi") -> str:
     )
 
     lines = [
-        f"# {'Báo cáo quét bảo mật vibecodesecurity' if vi else 'vibecodesecurity Security Scan Report'}",
+        f"# {'Báo cáo kiểm tra bảo mật & lỗi code vibecodesecurity' if vi else 'vibecodesecurity Detailed Security & Bug Report'}",
         "",
         f"- **{'Phiên bản' if vi else 'Version'}:** `{result.version}`",
-        f"- **{'Thư mục' if vi else 'Target'}:** `{result.target}`",
+        f"- **{'Mục tiêu quét' if vi else 'Target'}:** `{result.target}`",
         f"- **Git:** `{result.git_branch}` @ `{result.git_commit}`",
         f"- **{'Thời gian quét' if vi else 'Duration'}:** `{result.duration_ms} ms`",
         f"- **{'Số file đã quét' if vi else 'Files scanned'}:** `{result.files_scanned}` ({'bỏ qua' if vi else 'skipped'}: `{result.files_skipped}`)",
@@ -101,6 +134,19 @@ def render_markdown(result: ScanResult, lang: str = "vi") -> str:
         "",
     ]
 
+    # Summary by rule
+    if result.findings:
+        rule_counts = Counter((f.rule_id, f.severity) for f in result.findings).most_common()
+        lines.extend([
+            f"## {'Tóm tắt theo loại lỗ hổng / lỗi' if vi else 'Breakdown by Rule'}",
+            "",
+            "| Rule ID | Severity | Count |",
+            "|---|---|---:|",
+        ])
+        for (rid, sev), cnt in rule_counts:
+            lines.append(f"| `{rid}` | **{sev}** | {cnt} |")
+        lines.append("")
+
     sorted_findings = sorted(
         result.findings,
         key=lambda f: (-SEVERITY_ORDER.get(f.severity, 0), f.file, f.line),
@@ -108,28 +154,58 @@ def render_markdown(result: ScanResult, lang: str = "vi") -> str:
 
     if not sorted_findings:
         lines.append(
-            "Không phát hiện điểm rủi ro tĩnh nào." if vi else "No static security findings detected."
+            "Không phát hiện lỗ hổng bảo mật hay lỗi code tĩnh nào."
+            if vi
+            else "No static security vulnerabilities or code issues detected."
         )
     else:
-        lines.append(f"## {'Phát hiện' if vi else 'Findings'} ({len(sorted_findings)})")
-        lines.append("")
-        lines.append(
-            "| Severity | Rule | Location | Summary | Fix |"
-            if not vi
-            else "| Mức | Loại | Vị trí | Mô tả | Cách sửa |"
-        )
-        lines.append("|---|---|---|---|---|")
-        for f in sorted_findings:
-            title = f.title.replace("|", "\\|")
-            fix = f.fix.replace("|", "\\|")
-            lines.append(f"| **{f.severity}** | `{f.rule_id}` | `{f.file}:{f.line}` | {title} | {fix} |")
+        # Detailed blocks for CRITICAL, HIGH, and MEDIUM
+        major = [f for f in sorted_findings if f.severity in {"CRITICAL", "HIGH", "MEDIUM"}]
+        minor = [f for f in sorted_findings if f.severity in {"LOW", "INFO"}]
 
-    lines.extend(
-        [
+        if major:
+            lines.append(
+                f"## {'Chi tiết phát hiện quan trọng' if vi else 'Detailed Findings (CRITICAL / HIGH / MEDIUM)'} ({len(major)})"
+            )
+            lines.append("")
+            for i, f in enumerate(major, start=1):
+                lines.extend(_render_finding_block(i, f, vi))
+
+        if minor:
+            lines.extend([
+                f"## {'Các điểm hardening & lưu ý nhỏ' if vi else 'Hardening & Low/Info Findings'} ({len(minor)})",
+                "",
+                "| # | Severity | Rule | Location | Summary | Snippet | Fix |"
+                if not vi
+                else "| # | Mức | Loại | Vị trí | Mô tả | Dòng code | Cách sửa |",
+                "|---:|---|---|---|---|---|---|",
+            ])
+            offset = len(major)
+            for idx, f in enumerate(minor, start=offset + 1):
+                title = f.title.replace("|", "\\|")
+                fix = f.fix.replace("|", "\\|")
+                snip = f.snippet.replace("|", "\\|").replace("`", "'")[:80]
+                lines.append(
+                    f"| {idx} | **{f.severity}** | `{f.rule_id}` | `{f.file}:{f.line}` | {title} | `{snip}` | {fix} |"
+                )
+            lines.append("")
+
+    # SCA summary if executed
+    if result.sca_summary:
+        lines.extend([
+            f"## {'Kiểm tra thư viện (SCA)' if vi else 'Dependency Audit (SCA)'}",
             "",
-            "---",
-            "> Generated by `vibecodesecurity` (static pre-scan layer). Run the AI Deep Audit skill on the findings & route matrix for L1–L4 data-flow verification.",
+            "```json",
+            json.dumps(result.sca_summary, indent=2, ensure_ascii=False),
+            "```",
             "",
-        ]
-    )
+        ])
+
+    lines.extend([
+        "---",
+        "> Generated by `vibecodesecurity` v"
+        + result.version
+        + " (local static pre-scan). Run the AI Deep Audit skill (`skills/vibecodesecurity/SKILL.md`) for L1–L4 cross-file data-flow verification and regression tests.",
+        "",
+    ])
     return "\n".join(lines)

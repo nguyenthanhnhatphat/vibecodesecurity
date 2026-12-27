@@ -228,6 +228,58 @@ CODE_RULES: list[tuple[str, str, str, str, str, re.Pattern[str]]] = [
         "Validate real MIME type/size, generate a random filename server-side, and store outside the public web root.",
         re.compile(r"\bmove_uploaded_file\s*\("),
     ),
+    (
+        "WEAK-CRYPTO",
+        "HIGH",
+        "CWE-327",
+        "Weak cipher or insecure ECB mode detected",
+        "Use authenticated encryption (AES-256-GCM or ChaCha20-Poly1305) instead of DES, RC4, or ECB mode.",  # vibecodesecurity-ignore
+        re.compile(r"\b(?:aes-(?:128|192|256)-ecb|DES-CBC|RC4|DESede)\b|Cipher\.getInstance\s*\(\s*['\"](?:AES|DES)['\"]", re.IGNORECASE),  # vibecodesecurity-ignore
+    ),
+    (
+        "TLS-VERIFICATION-DISABLED",
+        "HIGH",
+        "CWE-295",
+        "TLS/SSH verification disabled (rejectUnauthorized/InsecureSkipVerify/StrictHostKeyChecking)",
+        "Re-enable TLS certificate and SSH host key verification in production.",
+        re.compile(r"(?:rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true|StrictHostKeyChecking\s*=\s*no)", re.IGNORECASE),
+    ),
+    (
+        "CSRF",
+        "HIGH",
+        "CWE-352",
+        "CSRF protection explicitly disabled on handler",
+        "Keep CSRF protection enabled on state-changing browser routes; if webhook-only, verify HMAC signatures.",
+        re.compile(r"(?:@csrf_exempt|csrf\s*:\s*false|verify_csrf\s*[:=]\s*false)", re.IGNORECASE),  # vibecodesecurity-ignore
+    ),
+    (
+        "XXE",
+        "HIGH",
+        "CWE-611",
+        "XML parser allows external entity expansion (XXE)",
+        "Disable external entities / DTD processing (avoid LIBXML_NOENT and resolve_entities=True).",  # vibecodesecurity-ignore
+        re.compile(r"\b(?:LIBXML_NOENT|resolve_entities\s*=\s*True)\b"),  # vibecodesecurity-ignore
+    ),
+    (
+        "SENSITIVE-DATA-IN-LOGS",
+        "MEDIUM",
+        "CWE-532",
+        "Possible secret, token, or password written to logs",
+        "Never log passwords, tokens, secrets, or card numbers; mask or omit sensitive fields before logging.",
+        re.compile(
+            r"(?:console\.log|logger\.(?:info|debug|warn|error)|Log::(?:info|debug|warning|error))"
+            r"\s*\([^\n]*(?:\bpassword\b|\bpasswd\b|\bsecret\b|\bapi[_-]?key\b|\baccess_token\b|\bcvv\b)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "HARDCODED-SECRET",
+        "CRITICAL",
+        "CWE-798",
+        "Hardcoded database/cache credentials inside connection URI",
+        "Move the connection URI to environment variables and rotate the embedded password.",
+        re.compile(r"\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^:/@\s'\"`]+:[^@\s'\"`]{4,}@"),
+    ),
 ]
 
 ENV_SECURE_COOKIE_FALSE = re.compile(r"^\s*SESSION_SECURE_COOKIE\s*=\s*false\b", re.IGNORECASE)

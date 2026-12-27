@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/version-v1.0.0-2ea44f" alt="Version 1.0.0">
+  <img src="https://img.shields.io/badge/version-v1.2.0-2ea44f" alt="Version 1.2.0">
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776ab" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/dependencies-zero-2ea44f" alt="Zero Dependencies">
   <img src="https://img.shields.io/badge/SARIF-v2.1.0-orange" alt="SARIF v2.1.0">
@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/sample-report.svg" alt="vibecodesecurity v1.0 sample report preview" width="840"><br>
+  <img src="docs/images/sample-report.svg" alt="vibecodesecurity v1.2 sample report preview" width="840"><br>
   <sub>Preview of a deterministic scan report combining classic OWASP checks, multi-tenant isolation, route auth parity, and AI/MCP safety checks.</sub>
 </p>
 
@@ -47,7 +47,7 @@
 
 ## Why Hybrid (Static + AI) instead of prompt-only?
 
-| Feature | Prompt-only scanners | `vibecodesecurity v1.0` |
+| Feature | Prompt-only scanners | `vibecodesecurity v1.2` |
 |---|---|---|
 | Speed on ~1,000-file repo | Slow shell greps (can hang on `build/`/`storage/`) | **~2.2 seconds** Python stdlib walker |
 | Non-git / unborn HEAD repos | Often crashes on `git rev-parse HEAD` | Handled cleanly (`no-git` / `unborn`) |
@@ -141,7 +141,7 @@ Self-contained multi-language benchmark (`python3 scripts/benchmark.py`) coverin
 
 | Metric | Result |
 |---|---|
-| **Recall (True Positives)** | **19 / 19 (100.0%)** |
+| **Recall (True Positives)** | **25 / 25 (100.0%)** |
 | **False Positive Rate (Safe Decoys)** | **0 / 7 (0.0%)** |
 | **Unit & Integration Tests** | **4 / 4 passed (0.086s)** |
 | **Self-scan (dogfood `vibecodesecurity`)** | **`PASS` · 0 findings · 43 ms** |

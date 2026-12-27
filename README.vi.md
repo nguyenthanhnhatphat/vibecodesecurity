@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/gi%E1%BA%A5y%20ph%C3%A9p-MIT-blue" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/phi%C3%AAn%20b%E1%BA%A3n-v1.0.0-2ea44f" alt="Version 1.0.0">
+  <img src="https://img.shields.io/badge/phi%C3%AAn%20b%E1%BA%A3n-v1.2.0-2ea44f" alt="Version 1.2.0">
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776ab" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/th%C6%B0%20vi%E1%BB%87n%20ngo%C3%A0i-0-2ea44f" alt="Zero Dependencies">
   <img src="https://img.shields.io/badge/SARIF-v2.1.0-orange" alt="SARIF v2.1.0">
@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/sample-report.svg" alt="Ảnh xem trước báo cáo vibecodesecurity v1.0" width="840"><br>
+  <img src="docs/images/sample-report.svg" alt="Ảnh xem trước báo cáo vibecodesecurity v1.2" width="840"><br>
   <sub>Báo cáo mẫu kết hợp lỗi OWASP kinh điển, cô lập dữ liệu đa công ty, phân quyền route và bảo mật AI/MCP.</sub>
 </p>
 
@@ -47,7 +47,7 @@
 
 ## Vì sao chọn kiến trúc Hybrid (Static + AI)?
 
-| Tiêu chí | Scanner thuần prompt | `vibecodesecurity v1.0` |
+| Tiêu chí | Scanner thuần prompt | `vibecodesecurity v1.2` |
 |---|---|---|
 | Tốc độ trên repo ~1.000 file | Grep chậm, dễ treo ở `build/`/`storage/` | **~2.2 giây** (Python stdlib) |
 | Repo mới / chưa có commit đầu (unborn HEAD) | Dễ lỗi `git rev-parse HEAD` | Xử lý gọn (`no-git` / `unborn`) |
@@ -141,7 +141,7 @@ Chạy trực tiếp bộ benchmark đa ngôn ngữ (`python3 scripts/benchmark.
 
 | Chỉ số | Kết quả |
 |---|---|
-| **Bắt đúng lỗi thật (Recall)** | **19 / 19 (100.0%)** |
+| **Bắt đúng lỗi thật (Recall)** | **25 / 25 (100.0%)** |
 | **Báo nhầm bẫy an toàn (False Positive)** | **0 / 7 (0.0%)** |
 | **Unit & Integration Tests** | **4 / 4 passed (0.086s)** |
 | **Tự quét chính mình (dogfood)** | **`PASS` · 0 findings · 43 ms** |

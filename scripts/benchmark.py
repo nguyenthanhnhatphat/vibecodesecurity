@@ -198,6 +198,42 @@ CASES: list[tuple[str, dict[str, str], str, bool]] = [
         "PROTOTYPE-POLLUTION",
         True,
     ),
+    (
+        "weak-crypto-ecb",
+        {"src/crypto.ts": "const c = crypto.createCipheriv('aes-256-ecb', key, null);\n"},
+        "WEAK-CRYPTO",
+        True,
+    ),
+    (
+        "csrf-disabled",
+        {"app/views.py": "@csrf_exempt\ndef webhook(request):\n    pass\n"},
+        "CSRF",
+        True,
+    ),
+    (
+        "xxe-libxml-noent",
+        {"app/xml.php": "<?php\n$doc->loadXML($xml, LIBXML_NOENT);\n"},
+        "XXE",
+        True,
+    ),
+    (
+        "sensitive-data-in-logs",
+        {"src/auth.ts": "console.log('login failed', password);\n"},
+        "SENSITIVE-DATA-IN-LOGS",
+        True,
+    ),
+    (
+        "hardcoded-db-uri",
+        {"src/db.ts": "const url = 'postgres://admin:supersecret@db.prod.local/app';\n"},
+        "HARDCODED-SECRET",
+        True,
+    ),
+    (
+        "tls-reject-unauthorized-false",
+        {"src/http.ts": "const agent = new https.Agent({ rejectUnauthorized: false });\n"},
+        "TLS-VERIFICATION-DISABLED",
+        True,
+    ),
 ]
 
 
