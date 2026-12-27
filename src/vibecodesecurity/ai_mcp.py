@@ -34,8 +34,15 @@ AI_UNSAFE_FLAG_RE = re.compile(
 
 TENANT_BYPASS_SCOPE_RE = re.compile(r"withoutGlobalScopes?\s*\(")  # vibecodesecurity-ignore
 
+NON_DB_FACADES = {
+    "Cache", "Config", "Arr", "Str", "Session", "Storage", "Request", "Env",
+    "Route", "Http", "Cookie", "Crypt", "Lang", "Trans", "View", "Response",
+    "Redirect", "Event", "Queue", "Mail", "Notification", "Carbon", "Date",
+    "File", "Artisan", "Validator", "Schema", "URL", "Hash", "Auth", "Gate",
+    "Bus", "Process", "Redis", "Log", "App", "Blade", "Broadcast",
+}
 BG_TENANT_QUERY_RE = re.compile(
-    r"(?:DB::table\s*\(\s*['\"]([a-z0-9_]+)['\"]|[A-Z][A-Za-z0-9_]+::(?:query|all|get|where)\s*\()"
+    r"(?:DB::table\s*\(\s*['\"]([a-z0-9_]+)['\"]|([A-Z][A-Za-z0-9_]+)::(?:query|all|get|where)\s*\()"
 )
 TENANT_FILTER_RE = re.compile(
     r"\b(workspace_id|tenant_id|organization_id|org_id|company_id|shop_id|Desk::system|forWorkspace|forTenant)\b"
@@ -196,22 +203,32 @@ def scan_tenant_cross_path(target: Path, path: Path, has_multi_tenant: bool, con
             )
 
         # 2. Background job / report / export with DB queries and zero tenant context in file
-        if is_bg_or_report and not file_has_tenant and BG_TENANT_QUERY_RE.search(line):
-            findings.append(
-                Finding(
-                    rule_id="TENANT-ISOLATION",
-                    severity="MEDIUM",
-                    file=rel,
-                    line=idx,
-                    cwe="CWE-639",
-                    title="Background job/export/report queries DB without tenant scope in file",
-                    message=f"{rel} appears to be a background job, command, export, or report with no tenant/workspace filter detected.",
-                    fix="Pass explicit tenant_id/workspace_id into the job/export and scope every query to it.",
-                    snippet=stripped[:180],
-                    source="tenant-cross-path",
+        if is_bg_or_report and not file_has_tenant:
+            m_bg = BG_TENANT_QUERY_RE.search(line)
+            if m_bg:
+                facade = m_bg.group(2)
+                if facade and facade in NON_DB_FACADES:
+                    continue
+                is_console_cmd = bool(re.search(r"(?:^|/)Console/Commands/", rel))
+                findings.append(
+                    Finding(
+                        rule_id="TENANT-ISOLATION",
+                        severity="INFO" if is_console_cmd else "MEDIUM",
+                        file=rel,
+                        line=idx,
+                        cwe="CWE-639",
+                        title=(
+                            "System Console command queries DB without tenant scope (verify intentional multi-tenant batch)"
+                            if is_console_cmd
+                            else "Background job/export/report queries DB without tenant scope in file"
+                        ),
+                        message=f"{rel} appears to be a background job, command, export, or report with no tenant/workspace filter detected.",
+                        fix="Pass explicit tenant_id/workspace_id into the job/export and scope every query to it (or confirm it is an intentional system-wide sweep).",
+                        snippet=stripped[:180],
+                        source="tenant-cross-path",
+                    )
                 )
-            )
-            # Only emit once per file to avoid spam
-            break
+                # Only emit once per file to avoid spam
+                break
 
     return findings

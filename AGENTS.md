@@ -24,3 +24,11 @@ Read `vibecodesecurity-reports/prescan.json`, then load **only** the relevant ch
 - Verify each static finding using L1–L4 data-flow reasoning and dismiss proven false positives.
 - Do **not** commit `vibecodesecurity-reports/` or expose raw secrets in the report.
 - Output a concise report (severity, file:line, why it matters, exact fix) and offer to patch + add regression tests if the user wants fixes applied.
+
+## 4. Safe Patch Proposals & Optimizations (Never Auto-Overwrite Risky Logic)
+- For mechanical, zero-risk fixes (`yaml.load`, `SESSION_SECURE_COOKIE`, `httpOnly`, `autoindex`, `target="_blank"`, `debugger;`), run:
+  ```bash
+  python3 /tmp/vibecodesecurity/bin/vibecodesecurity fix . --out vibecodesecurity-reports/suggested.patch
+  ```
+  (This defaults to **dry-run** unified diff preview; only pass `--apply` after user approval.)
+- For logic/security vulnerabilities (AuthZ, multi-tenant, race conditions, SQLi, SSRF, malware), propose a reviewable patch diff plus a regression test — never silently overwrite business logic without user confirmation.

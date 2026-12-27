@@ -159,9 +159,9 @@ Self-contained multi-language benchmark (`python3 scripts/benchmark.py`) coverin
 
 | Metric | Result |
 |---|---|
-| **Recall (True Positives)** | **30 / 30 (100.0%)** |
-| **False Positive Rate (Safe Decoys)** | **0 / 8 (0.0%)** |
-| **Unit & Integration Tests** | **16 / 16 passed** |
+| **Recall (True Positives)** | **35 / 35 (100.0%)** |
+| **False Positive Rate (Safe Decoys)** | **0 / 9 (0.0%)** |
+| **Unit & Integration Tests** | **21 / 21 passed** |
 | **Self-scan (dogfood `vibecodesecurity`)** | **`PASS` · 0 findings** |
 | **Real SaaS scan (~995 files, 308 routes, Laravel + React)** | **`PASS` · 0 CRITICAL / 0 HIGH · 2.28s** |
 
@@ -219,9 +219,10 @@ vibecodesecurity scan . --baseline .vibecodesecurity/baseline.json --fail-on hig
 # Optional Semgrep / Trivy orchestration
 vibecodesecurity scan . --with-semgrep --with-trivy
 
-# Local HTML dashboard (bound to 127.0.0.1), passive URL check & MCP stdio server
+# Local HTML dashboard (bound to 127.0.0.1), passive URL check, safe autofix & MCP server
 vibecodesecurity report . --serve --port 8765
 vibecodesecurity check-url https://example.com
+vibecodesecurity fix . --out vibecodesecurity-reports/suggested.patch   # dry-run preview (pass --apply to write)
 vibecodesecurity mcp
 
 # One-command AI skill installer
@@ -284,15 +285,16 @@ repos:
 | Category | Rule IDs | Languages / Frameworks |
 |---|---|---|
 | Secrets & Config | `HARDCODED-SECRET` · `AUTH-SESSION-LIFECYCLE` · `TLS-VERIFICATION-DISABLED` · `EXPRESS-MISSING-HELMET-OR-CORS` · `INSECURE-COOKIE` · `SENSITIVE-DATA-IN-LOGS` | All |
-| Injection & Deserialization | `SQL-INJECTION` (taint-aware + Python AST) · `COMMAND-INJECTION` · `XSS` · `INSECURE-DESERIALIZATION` (`pickle`, `yaml.load`, `unserialize`, `eval`) · `SSRF` · `PATH-TRAVERSAL` · `XXE` · `PROTOTYPE-POLLUTION` · `UNRESTRICTED-FILE-UPLOAD` · `OPEN-REDIRECT` | PHP, JS/TS, Python, Go |
-| Auth & Crypto | `BROKEN-ACCESS-CONTROL` · `AUTHZ-PATH-PARITY` · `JWT-NONE-ALGORITHM` · `CSRF` · `MASS-ASSIGNMENT` · `WEAK-PASSWORD-HASHING` · `WEAK-CRYPTO` · `WEAK-RANDOMNESS` | Laravel, Next.js (App Router + Server Actions), Express, FastAPI/Flask |
+| Injection & Deserialization | `SQL-INJECTION` (taint-aware + Python AST) · `NOSQL-INJECTION` · `SSTI` · `LDAP-INJECTION` · `XPATH-INJECTION` · `CRLF-INJECTION` · `LFI-RFI` · `ZIP-SLIP` · `REDOS` · `COMMAND-INJECTION` · `XSS` · `INSECURE-DESERIALIZATION` (`pickle`, `yaml.load`, `unserialize`, `Marshal.load`, `ObjectInputStream`, `eval`) · `SSRF` · `PATH-TRAVERSAL` · `XXE` · `PROTOTYPE-POLLUTION` · `UNRESTRICTED-FILE-UPLOAD` · `OPEN-REDIRECT` | PHP, JS/TS, Python, Go, Ruby, Java |
+| Auth & Crypto | `BROKEN-ACCESS-CONTROL` · `AUTHZ-PATH-PARITY` · `JWT-NONE-ALGORITHM` · `TIMING-ATTACK` · `CLICKJACKING` · `CSRF` · `MASS-ASSIGNMENT` · `WEAK-PASSWORD-HASHING` · `WEAK-CRYPTO` · `WEAK-RANDOMNESS` | Laravel, Next.js, Nuxt, Express, FastAPI/Flask, Django, Spring, Rails, Go |
 | IaC & CI/CD | `IAC-DOCKER-ROOT-USER` · `IAC-DOCKER-LATEST-TAG` · `IAC-DOCKER-CURL-PIPE-SH` · `IAC-DOCKER-PRIVILEGED` · `IAC-EXPOSED-DB-PORT` · `CI-GHA-PR-TARGET` · `CI-GHA-SCRIPT-INJECTION` | Dockerfile, docker-compose, GitHub Actions |
 | Multi-Tenant SaaS | `TENANT-ISOLATION` (`withoutGlobalScope`, unscoped jobs/exports/reports, `withoutScopedBindings`) | PHP/Laravel, JS/TS, Python, Go |
 | AI / LLM / MCP | `LLM-PROMPT-INJECTION` · `EXCESSIVE-AGENCY` (MCP tool sprawl & LLM self-confirm flags) | JS/TS, Python, Go, PHP |
 | Dependencies (SCA) | `VULNERABLE-DEPENDENCY` (`composer audit`, `npm audit`, `pip-audit`, `govulncheck`) | PHP, Node, Python, Go |
 | Code Quality & Bugs | `BUG-EMPTY-CATCH` · `BUG-BARE-EXCEPT` · `BUG-DEBUG-ARTIFACT` · `BUG-LOCALHOST-HARDCODED` · `CODE-TODO-MARKER` | All |
-| Server & Backend Verification | `SERVER-CLIENT-TRUSTED-PRICE` · `SERVER-RACE-CONDITION-BALANCE` · `SERVER-WEBHOOK-NO-SIGNATURE` · `SERVER-MISSING-RATE-LIMIT` · `SERVER-GRAPHQL-INTROSPECTION` · `SERVER-BIND-ALL-INTERFACES` | PHP/Laravel, JS/TS, Python, Go |
+| Server & Backend Verification | `SERVER-CLIENT-TRUSTED-PRICE` · `SERVER-RACE-CONDITION-BALANCE` · `SERVER-WEBHOOK-NO-SIGNATURE` · `SERVER-MISSING-RATE-LIMIT` · `SERVER-GRAPHQL-INTROSPECTION` · `SERVER-BIND-ALL-INTERFACES` · `API-SPEC-HTTP-SERVER` · `API-SPEC-NO-SECURITY` · `API-UNBOUNDED-QUERY` · `API-OUTBOUND-NO-TIMEOUT` | PHP/Laravel, JS/TS, Python, Go, OpenAPI/Swagger |
 | Frontend Security & UX | `FRONTEND-SECRET-ENV-PREFIX` · `FRONTEND-TOKEN-IN-LOCALSTORAGE` · `FRONTEND-INLINE-HTML-UNSANITIZED` · `FRONTEND-POSTMESSAGE-NO-ORIGIN` · `FRONTEND-INSECURE-WEBSOCKET` · `FRONTEND-MIXED-CONTENT` · `FRONTEND-REVERSE-TABNABBING` · `FRONTEND-MISSING-CSP-HEADER` · `WEB-COOKIE-INSECURE-FLAG` · `WEB-DIR-LISTING-ENABLED` · `WEB-SERVER-TOKENS-EXPOSED` | React, Next.js, Vue, Angular, Svelte, HTML, Nginx, Vercel, Netlify, Apache |
+| Malware & Supply-Chain | `MALWARE-WEBSHELL-BACKDOOR` · `MALWARE-OBFUSCATED-PAYLOAD` · `MALWARE-REVERSE-SHELL` · `MALWARE-STEALER-TARGET` · `MALWARE-STEALER-EXFIL` · `MALWARE-CRYPTO-CLIPPER` · `MALWARE-PHP-PREG-EVAL` · `MALWARE-SUPPLY-CHAIN-HOOK` · `MALWARE-VSCODE-AUTORUN` | PHP, JS/TS, Python, Shell, PS1, `package.json`, `setup.py`, `.vscode/tasks.json` |
 | Mobile & APK/IPA | `MOBILE-DEBUGGABLE` · `MOBILE-TEST-ONLY` · `MOBILE-CLEARTEXT-TRAFFIC` · `MOBILE-ALLOW-BACKUP` · `MOBILE-EXPORTED-COMPONENT` · `MOBILE-IOS-ATS-DISABLED` · `MOBILE-IOS-FILE-SHARING` · `MOBILE-TLS-PINNING-BYPASS` · `MOBILE-NETWORK-USER-CA` · `MOBILE-OBFUSCATION-DISABLED` · `MOBILE-CLIENT-BYPASS-FLAG` · `MOBILE-INSECURE-STORAGE` · `MOBILE-WEBVIEW-RISK` · `MOBILE-WEBVIEW-DEBUGGING` · `MOBILE-SENSITIVE-FILE-BUNDLED` · `MOBILE-ANDROID-STRINGS-SECRET` · `MOBILE-SOURCE-MAP-EXPOSED` · `MOBILE-UNOBFUSCATED-BUNDLE` · `MOBILE-EMBEDDED-DATABASE` · `MOBILE-NATIVE-DEBUG-SYMBOLS` · `MOBILE-SENSITIVE-ASSET-EXPOSED` · `MOBILE-UNSIGNED-APK` · `MOBILE-MISSING-SSL-PINNING` · `MOBILE-MISSING-INTEGRITY-CHECK` | Android, iOS, Flutter, React Native, `.apk` (AXML), `.ipa` (bplist) |
 
 Plus deep AI checklist rule packs in [`rules/`](rules/):

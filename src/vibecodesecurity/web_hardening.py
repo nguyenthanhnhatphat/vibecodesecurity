@@ -71,17 +71,34 @@ PUBLIC_ENV_SECRET_RE = re.compile(
     r"(?:SECRET|PRIVATE_KEY|SERVICE_ROLE|MASTER_KEY|PASSWORD|DB_URL|DATABASE_URL|API_SECRET)\b"
 )
 POSTMESSAGE_LISTENER_RE = re.compile(r"addEventListener\s*\(\s*['\"]message['\"]")
+CUSTOM_SANITIZER_CALL_RE = re.compile(
+    r"(?:innerHTML|v-html|\[innerHTML\])\s*=\s*(?:[a-zA-Z0-9_$.]*\.)?(?:clean|sanitize|escape|purify)[a-zA-Z0-9_]*\s*\(",
+    re.IGNORECASE,
+)
+FRONTEND_ASSET_OR_UI_RE = re.compile(
+    r"(?:^|/)(?:assets|ssr|components|pages|resources/js|public)/",
+    re.IGNORECASE,
+)
 INSECURE_WS_RE = re.compile(r"new\s+WebSocket\s*\(\s*['\"`]ws://(?!localhost|127\.0\.0\.1)", re.IGNORECASE)
 COOKIE_INSECURE_FLAG_RE = re.compile(
     r"\b(?:SESSION_COOKIE_SECURE|CSRF_COOKIE_SECURE)\s*=\s*False\b|"
     r"['\"]?secure['\"]?\s*[:=]\s*false\b",
     re.IGNORECASE,
 )
+UNBOUNDED_QUERY_RE = re.compile(r"(?:\b[A-Z][A-Za-z0-9_]*::all\s*\(\s*\)|\.findMany\s*\(\s*(?:\{\s*\})?\s*\)|\.find\s*\(\s*\{\s*\}\s*\))")
+API_ROUTE_FILE_RE = re.compile(r"(?:^|/)(?:api|routes|controllers|Controllers|views|handlers)/", re.IGNORECASE)
+PY_REQUESTS_CALL_RE = re.compile(r"\brequests\.(?:get|post|put|patch|delete)\s*\(")
+PHP_HTTP_CALL_RE = re.compile(r"\bHttp::(?:get|post|put|patch|delete)\s*\(")
 
 SKIP_PREFIXES = ("tests/", "docs/", "rules/", "benchmarks/", "fixtures/", "scripts/")
 
 
-def scan_web_hardening(target: Path, path: Path, content: str | None = None) -> list[Finding]:
+def scan_web_hardening(
+    target: Path,
+    path: Path,
+    content: str | None = None,
+    extra_sanitizers: list[str] | None = None,
+) -> list[Finding]:
     """Detect server-side verification gaps, web deploy misconfigs, and frontend security/UX issues."""
     rel = path.relative_to(target).as_posix()
     if rel.startswith(SKIP_PREFIXES):
@@ -103,9 +120,14 @@ def scan_web_hardening(target: Path, path: Path, content: str | None = None) -> 
     lines = content.splitlines()
     findings: list[Finding] = []
     file_has_tx = bool(TX_LOCK_SIGNAL_RE.search(content))
-    file_has_sanitizer = bool(SANITIZER_SIGNAL_RE.search(content))
+    file_has_sanitizer = bool(SANITIZER_SIGNAL_RE.search(content)) or bool(
+        extra_sanitizers and any(s in content for s in extra_sanitizers)
+    )
     is_frontend = ext in {".tsx", ".jsx", ".html", ".vue", ".svelte"} or rel.startswith(("src/components/", "components/", "pages/", "app/"))
-    is_backend_code = ext in {".php", ".ts", ".js", ".mjs", ".cjs", ".py", ".go"}
+    is_backend_code = (
+        ext in {".php", ".ts", ".js", ".mjs", ".cjs", ".py", ".go"}
+        and not FRONTEND_ASSET_OR_UI_RE.search(rel)
+    )
 
     def _is_ignored(idx: int) -> bool:
         cur = lines[idx - 1]
@@ -290,16 +312,25 @@ def scan_web_hardening(target: Path, path: Path, content: str | None = None) -> 
 
         # 7. Unsanitized HTML sinks (Vue/Angular/DOM)
         if not file_has_sanitizer and FRONTEND_HTML_SINK_RE.search(line):
+            uses_custom_sanitizer = bool(CUSTOM_SANITIZER_CALL_RE.search(line))
             findings.append(
                 Finding(
                     rule_id="FRONTEND-INLINE-HTML-UNSANITIZED",
-                    severity="HIGH",
+                    severity="MEDIUM" if uses_custom_sanitizer else "HIGH",
                     file=rel,
                     line=idx,
                     cwe="CWE-79",
-                    title="HTML injection sink without sanitizer in file",
-                    message="Rendering raw HTML (innerHTML / v-html / bypassSecurityTrustHtml) without DOMPurify risks stored or reflected XSS.",
-                    fix="Render plain text by default, or sanitize strictly with DOMPurify.sanitize() before inserting HTML.",
+                    title=(
+                        "HTML sink uses custom sanitizer helper (verify allowlist safety)"
+                        if uses_custom_sanitizer
+                        else "HTML injection sink without sanitizer in file"
+                    ),
+                    message=(
+                        "Detected a custom clean*/sanitize*/escape*/purify* call on an HTML sink. Confirm it uses a strict allowlist (or add it to `sanitizers` in .vibecodesecurity.json)."
+                        if uses_custom_sanitizer
+                        else "Rendering raw HTML (innerHTML / v-html / bypassSecurityTrustHtml) without DOMPurify risks stored or reflected XSS."
+                    ),
+                    fix="Render plain text by default, or sanitize strictly with DOMPurify.sanitize() / a verified allowlist sanitizer.",
                     snippet=stripped[:180],
                     source="web-hardening",
                 )
@@ -389,6 +420,47 @@ def scan_web_hardening(target: Path, path: Path, content: str | None = None) -> 
                     source="web-hardening",
                 )
             )
+
+        # 13. API4: Unbounded list query in API/controller files
+        if is_backend_code and API_ROUTE_FILE_RE.search(rel) and UNBOUNDED_QUERY_RE.search(line):
+            near = "\n".join(lines[max(0, idx - 2) : min(len(lines), idx + 3)]).lower()
+            if not any(tok in near for tok in ("limit", "take", "paginate", "per_page", "slice")):
+                findings.append(
+                    Finding(
+                        rule_id="API-UNBOUNDED-QUERY",
+                        severity="LOW",
+                        file=rel,
+                        line=idx,
+                        cwe="CWE-770",
+                        title="Unbounded list query in API/controller handler (API4)",
+                        message="Returning all rows without pagination or a hard limit risks memory exhaustion and slow DoS.",
+                        fix="Enforce server-side pagination with a strict maximum page size (e.g. paginate(25) / take: 50 / LIMIT).",
+                        snippet=stripped[:180],
+                        source="web-hardening",
+                    )
+                )
+
+        # 14. API10: Outbound HTTP client missing explicit timeout
+        if is_backend_code and (
+            (ext == ".py" and PY_REQUESTS_CALL_RE.search(line))
+            or (ext == ".php" and PHP_HTTP_CALL_RE.search(line))
+        ):
+            near_http = "\n".join(lines[max(0, idx - 3) : min(len(lines), idx + 3)]).lower()
+            if "timeout" not in near_http:
+                findings.append(
+                    Finding(
+                        rule_id="API-OUTBOUND-NO-TIMEOUT",
+                        severity="LOW",
+                        file=rel,
+                        line=idx,
+                        cwe="CWE-400",
+                        title="Outbound HTTP request has no explicit timeout (API10)",
+                        message="Calling external APIs without a timeout can hang worker threads and cause cascading outages.",
+                        fix="Specify a strict timeout (e.g. requests.get(..., timeout=5) or Http::timeout(5)->get(...)).",
+                        snippet=stripped[:180],
+                        source="web-hardening",
+                    )
+                )
 
     # File-level server checks: webhook signature & auth rate-limiting
     if is_backend_code and WEBHOOK_FILE_RE.search(rel) and WEBHOOK_HANDLER_RE.search(content) and not WEBHOOK_VERIFY_RE.search(content):

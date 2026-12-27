@@ -10,12 +10,15 @@ from pathlib import Path
 
 from . import __version__
 from .ai_mcp import scan_ai_mcp_file, scan_tenant_cross_path
+from .api_spec import scan_api_spec
 from .ast_python import scan_python_ast
+from .autofix import plan_and_apply_fixes
 from .baseline import filter_findings, load_baseline, save_baseline
 from .config import load_config
 from .context_gen import generate_context_draft
 from .dashboard import serve_report_dashboard
 from .iac import scan_iac_file
+from .malware import scan_malware_file, scan_vscode_tasks
 from .mcp_server import serve_mcp
 from .mobile import scan_mobile_archive, scan_mobile_source
 from .models import SEVERITY_ORDER, ScanResult
@@ -35,6 +38,7 @@ READ_EXTS = {
     ".php", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".cs",
     ".kt", ".java", ".swift", ".dart", ".xml", ".plist", ".m", ".mm", ".yml", ".yaml",
     ".gradle", ".kts", ".html", ".vue", ".svelte", ".json", ".toml", ".conf",
+    ".sh", ".bash", ".ps1", ".bat", ".cmd", ".rb",
 }
 SPECIAL_READ_NAMES = {"dockerfile", "nginx.conf", "vercel.json", "netlify.toml", "_headers", ".htaccess", "caddyfile"}
 
@@ -112,7 +116,9 @@ def run_scan(
         findings.extend(scan_python_ast(target, f, content=content))
         findings.extend(scan_iac_file(target, f, content=content))
         findings.extend(scan_mobile_source(target, f, content=content))
-        findings.extend(scan_web_hardening(target, f, content=content))
+        findings.extend(scan_web_hardening(target, f, content=content, extra_sanitizers=cfg.sanitizers))
+        findings.extend(scan_api_spec(target, f, content=content))
+        findings.extend(scan_malware_file(target, f, content=content))
         findings.extend(scan_quality_bugs(target, f, content=content))
         if private_rules:
             findings.extend(scan_private_rules(target, f, private_rules, content=content))
@@ -121,6 +127,7 @@ def run_scan(
         findings.extend(scan_tenant_cross_path(target, f, tenant_files > 0, content=content))
 
     routes = []
+    findings.extend(scan_vscode_tasks(target))
     if "laravel" in frameworks or any(
         f.relative_to(target).as_posix().startswith("routes/") for f in files
     ):
@@ -313,6 +320,11 @@ def main(argv: list[str] | None = None) -> int:
     url_p.add_argument("--format", choices=["md", "json"], default="md")
     url_p.add_argument("--timeout", type=int, default=10)
 
+    fix_p = sub.add_parser("fix", help="Preview (dry-run) or apply safe deterministic security fixes")
+    fix_p.add_argument("target", nargs="?", default=".", help="Path to repository")
+    fix_p.add_argument("--apply", action="store_true", help="Write fixes directly to files (default is dry-run)")
+    fix_p.add_argument("--out", help="Save unified diff patch to a file (e.g. vibecodesecurity-reports/suggested.patch)")
+
     sub.add_parser("version", help="Print version")
 
     args = parser.parse_args(argv)
@@ -333,6 +345,22 @@ def main(argv: list[str] | None = None) -> int:
         if "error" in report:
             return 2
         return 1 if report.get("verdict") == "FAIL" else 0
+    if args.command == "fix":
+        count, changed, diff_text = plan_and_apply_fixes(Path(args.target), apply=args.apply)
+        if args.out and diff_text:
+            out_path = Path(args.out)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(diff_text, encoding="utf-8")
+        if count == 0:
+            print("No safe deterministic fixes found.")
+            return 0
+        if diff_text:
+            print(diff_text, end="")
+        mode = "Applied" if args.apply else "Dry-run preview"
+        print(f"\n{mode}: {count} safe fix(es) across {len(changed)} file(s).")
+        if not args.apply:
+            print("Re-run with --apply to write these changes.")
+        return 0
     if args.command != "scan":
         parser.print_help()
         return 0

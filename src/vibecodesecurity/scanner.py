@@ -61,6 +61,7 @@ SKIP_SUBPATHS = (
     "public/build/",
     "public/hot",
     "bootstrap/cache/",
+    "bootstrap/ssr/",
 )
 
 EXT_LANG = {

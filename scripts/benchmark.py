@@ -277,6 +277,42 @@ CASES: list[tuple[str, dict[str, str], str, bool]] = [
         "EXCESSIVE-AGENCY",
         True,
     ),
+    (
+        "python-ssti-render-template-string",
+        {"views.py": "from flask import render_template_string\ndef f(): return render_template_string(user_input)\n"},
+        "SSTI",
+        True,
+    ),
+    (
+        "node-nosql-injection-req-body",
+        {"auth.ts": "const user = await User.findOne(req.body);\n"},
+        "NOSQL-INJECTION",
+        True,
+    ),
+    (
+        "php-lfi-include-get",
+        {"page.php": "<?php\ninclude($_GET['page']);\n"},
+        "LFI-RFI",
+        True,
+    ),
+    (
+        "node-redos-dynamic-regexp",
+        {"search.ts": "const re = new RegExp(req.query.q);\n"},
+        "REDOS",
+        True,
+    ),
+    (
+        "python-zip-slip-extractall",
+        {"unzip.py": "import zipfile\nzf.extractall('/tmp/out')\n"},
+        "ZIP-SLIP",
+        True,
+    ),
+    (
+        "php-safe-hash-equals-timing",
+        {"hook.php": "<?php\n$ok = hash_equals($expected_sig, $sig);\n"},
+        "TIMING-ATTACK",
+        False,
+    ),
 ]
 
 

@@ -159,9 +159,9 @@ Chạy trực tiếp bộ benchmark đa ngôn ngữ (`python3 scripts/benchmark.
 
 | Chỉ số | Kết quả |
 |---|---|
-| **Bắt đúng lỗi thật (Recall)** | **30 / 30 (100.0%)** |
-| **Báo nhầm bẫy an toàn (False Positive)** | **0 / 8 (0.0%)** |
-| **Unit & Integration Tests** | **16 / 16 passed** |
+| **Bắt đúng lỗi thật (Recall)** | **35 / 35 (100.0%)** |
+| **Báo nhầm bẫy an toàn (False Positive)** | **0 / 9 (0.0%)** |
+| **Unit & Integration Tests** | **21 / 21 passed** |
 | **Tự quét chính mình (dogfood)** | **`PASS` · 0 findings** |
 | **Quét SaaS thật (~995 file, 308 routes, Laravel + React)** | **`PASS` · 0 CRITICAL / 0 HIGH · 2.28s** |
 
@@ -212,9 +212,10 @@ vibecodesecurity scan . --baseline .vibecodesecurity/baseline.json --fail-on hig
 # Điều phối thêm Semgrep / Trivy (nếu máy có cài)
 vibecodesecurity scan . --with-semgrep --with-trivy
 
-# Dashboard HTML cục bộ (127.0.0.1), kiểm tra URL thụ động & MCP Server
+# Dashboard HTML cục bộ (127.0.0.1), kiểm tra URL thụ động, tự sửa an toàn & MCP Server
 vibecodesecurity report . --serve --port 8765
 vibecodesecurity check-url https://example.com
+vibecodesecurity fix . --out vibecodesecurity-reports/suggested.patch   # mặc định dry-run (thêm --apply để ghi)
 vibecodesecurity mcp
 
 # Cài skill AI 1 lệnh
@@ -264,15 +265,16 @@ repos:
 | Nhóm | Rule ID | Ngôn ngữ / Framework |
 |---|---|---|
 | Secrets & Cấu hình | `HARDCODED-SECRET` · `AUTH-SESSION-LIFECYCLE` · `TLS-VERIFICATION-DISABLED` · `EXPRESS-MISSING-HELMET-OR-CORS` · `INSECURE-COOKIE` · `SENSITIVE-DATA-IN-LOGS` | Tất cả |
-| Injection & Deserialization | `SQL-INJECTION` (taint-aware + Python AST) · `COMMAND-INJECTION` · `XSS` · `INSECURE-DESERIALIZATION` (`pickle`, `yaml.load`, `unserialize`, `eval`) · `SSRF` · `PATH-TRAVERSAL` · `XXE` · `PROTOTYPE-POLLUTION` · `UNRESTRICTED-FILE-UPLOAD` · `OPEN-REDIRECT` | PHP, JS/TS, Python, Go |
-| Đăng nhập & Mã hóa | `BROKEN-ACCESS-CONTROL` · `AUTHZ-PATH-PARITY` · `JWT-NONE-ALGORITHM` · `CSRF` · `MASS-ASSIGNMENT` · `WEAK-PASSWORD-HASHING` · `WEAK-CRYPTO` · `WEAK-RANDOMNESS` | Laravel, Next.js (App Router + Server Actions), Express, FastAPI/Flask |
+| Injection & Deserialization | `SQL-INJECTION` (taint-aware + Python AST) · `NOSQL-INJECTION` · `SSTI` · `LDAP-INJECTION` · `XPATH-INJECTION` · `CRLF-INJECTION` · `LFI-RFI` · `ZIP-SLIP` · `REDOS` · `COMMAND-INJECTION` · `XSS` · `INSECURE-DESERIALIZATION` (`pickle`, `yaml.load`, `unserialize`, `Marshal.load`, `ObjectInputStream`, `eval`) · `SSRF` · `PATH-TRAVERSAL` · `XXE` · `PROTOTYPE-POLLUTION` · `UNRESTRICTED-FILE-UPLOAD` · `OPEN-REDIRECT` | PHP, JS/TS, Python, Go, Ruby, Java |
+| Đăng nhập & Mã hóa | `BROKEN-ACCESS-CONTROL` · `AUTHZ-PATH-PARITY` · `JWT-NONE-ALGORITHM` · `TIMING-ATTACK` · `CLICKJACKING` · `CSRF` · `MASS-ASSIGNMENT` · `WEAK-PASSWORD-HASHING` · `WEAK-CRYPTO` · `WEAK-RANDOMNESS` | Laravel, Next.js, Nuxt, Express, FastAPI/Flask, Django, Spring, Rails, Go |
 | IaC & CI/CD | `IAC-DOCKER-ROOT-USER` · `IAC-DOCKER-LATEST-TAG` · `IAC-DOCKER-CURL-PIPE-SH` · `IAC-DOCKER-PRIVILEGED` · `IAC-EXPOSED-DB-PORT` · `CI-GHA-PR-TARGET` · `CI-GHA-SCRIPT-INJECTION` | Dockerfile, docker-compose, GitHub Actions |
 | Multi-Tenant SaaS | `TENANT-ISOLATION` (`withoutGlobalScope`, job/export/report thiếu lọc tenant, `withoutScopedBindings`) | PHP/Laravel, JS/TS, Python, Go |
 | AI / LLM / MCP | `LLM-PROMPT-INJECTION` · `EXCESSIVE-AGENCY` (tool MCP quá quyền & cờ tự duyệt) | JS/TS, Python, Go, PHP |
 | Thư viện (SCA) | `VULNERABLE-DEPENDENCY` (`composer audit`, `npm audit`, `pip-audit`, `govulncheck`) | PHP, Node, Python, Go |
 | Lỗi code & Bug | `BUG-EMPTY-CATCH` · `BUG-BARE-EXCEPT` · `BUG-DEBUG-ARTIFACT` · `BUG-LOCALHOST-HARDCODED` · `CODE-TODO-MARKER` | Tất cả |
-| Xác thực Server & Backend | `SERVER-CLIENT-TRUSTED-PRICE` · `SERVER-RACE-CONDITION-BALANCE` · `SERVER-WEBHOOK-NO-SIGNATURE` · `SERVER-MISSING-RATE-LIMIT` · `SERVER-GRAPHQL-INTROSPECTION` · `SERVER-BIND-ALL-INTERFACES` | PHP/Laravel, JS/TS, Python, Go |
+| Xác thực Server & Backend | `SERVER-CLIENT-TRUSTED-PRICE` · `SERVER-RACE-CONDITION-BALANCE` · `SERVER-WEBHOOK-NO-SIGNATURE` · `SERVER-MISSING-RATE-LIMIT` · `SERVER-GRAPHQL-INTROSPECTION` · `SERVER-BIND-ALL-INTERFACES` · `API-SPEC-HTTP-SERVER` · `API-SPEC-NO-SECURITY` · `API-UNBOUNDED-QUERY` · `API-OUTBOUND-NO-TIMEOUT` | PHP/Laravel, JS/TS, Python, Go, OpenAPI/Swagger |
 | Bảo mật Frontend & UX | `FRONTEND-SECRET-ENV-PREFIX` · `FRONTEND-TOKEN-IN-LOCALSTORAGE` · `FRONTEND-INLINE-HTML-UNSANITIZED` · `FRONTEND-POSTMESSAGE-NO-ORIGIN` · `FRONTEND-INSECURE-WEBSOCKET` · `FRONTEND-MIXED-CONTENT` · `FRONTEND-REVERSE-TABNABBING` · `FRONTEND-MISSING-CSP-HEADER` · `WEB-COOKIE-INSECURE-FLAG` · `WEB-DIR-LISTING-ENABLED` · `WEB-SERVER-TOKENS-EXPOSED` | React, Next.js, Vue, Angular, Svelte, HTML, Nginx, Vercel, Netlify, Apache |
+| Mã độc & Supply-Chain | `MALWARE-WEBSHELL-BACKDOOR` · `MALWARE-OBFUSCATED-PAYLOAD` · `MALWARE-REVERSE-SHELL` · `MALWARE-STEALER-TARGET` · `MALWARE-STEALER-EXFIL` · `MALWARE-CRYPTO-CLIPPER` · `MALWARE-PHP-PREG-EVAL` · `MALWARE-SUPPLY-CHAIN-HOOK` · `MALWARE-VSCODE-AUTORUN` | PHP, JS/TS, Python, Shell, PS1, `package.json`, `setup.py`, `.vscode/tasks.json` |
 | Mobile & APK/IPA | `MOBILE-DEBUGGABLE` · `MOBILE-TEST-ONLY` · `MOBILE-CLEARTEXT-TRAFFIC` · `MOBILE-ALLOW-BACKUP` · `MOBILE-EXPORTED-COMPONENT` · `MOBILE-IOS-ATS-DISABLED` · `MOBILE-IOS-FILE-SHARING` · `MOBILE-TLS-PINNING-BYPASS` · `MOBILE-NETWORK-USER-CA` · `MOBILE-OBFUSCATION-DISABLED` · `MOBILE-CLIENT-BYPASS-FLAG` · `MOBILE-INSECURE-STORAGE` · `MOBILE-WEBVIEW-RISK` · `MOBILE-WEBVIEW-DEBUGGING` · `MOBILE-SENSITIVE-FILE-BUNDLED` · `MOBILE-ANDROID-STRINGS-SECRET` · `MOBILE-SOURCE-MAP-EXPOSED` · `MOBILE-UNOBFUSCATED-BUNDLE` · `MOBILE-EMBEDDED-DATABASE` · `MOBILE-NATIVE-DEBUG-SYMBOLS` · `MOBILE-SENSITIVE-ASSET-EXPOSED` · `MOBILE-UNSIGNED-APK` · `MOBILE-MISSING-SSL-PINNING` · `MOBILE-MISSING-INTEGRITY-CHECK` | Android, iOS, Flutter, React Native, `.apk` (AXML), `.ipa` (bplist) |
 
 Kèm bộ checklist AI chuyên sâu trong [`rules/`](rules/):

@@ -31,6 +31,8 @@ description: Hybrid security scanner for vibe-coded SaaS, OMS, and AI/MCP apps. 
 
 4. **Check cross-path AuthZ parity** on every route flagged in `routes_analyzed` where `is_mutation=true` and `has_right_gate=false` and `has_can_gate=false` (especially `bulk`, `refresh`, `export`, `import`, `clone`, `retry`, `webhook`, `job`).
 
-5. **Write a regression test** alongside every CRITICAL/HIGH/MEDIUM fix (PHPUnit / Jest / Vitest / pytest) proving the exploit fails after patching.
+5. **Propose safe patches & regression tests (dry-run first):**
+   - For trivial mechanical fixes, preview a unified diff via `vibecodesecurity fix . --out vibecodesecurity-reports/suggested.patch` (do not pass `--apply` without user confirmation).
+   - For CRITICAL/HIGH/MEDIUM logic fixes (AuthZ, tenant, money, SQLi, SSRF), output a reviewable diff and write a regression test (PHPUnit / Jest / Vitest / pytest) proving the exploit fails after patching.
 
 6. **Deliver concise bilingual report** (Markdown `vi`/`en` + JSON + optional SARIF).

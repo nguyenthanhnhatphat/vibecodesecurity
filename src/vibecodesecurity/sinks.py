@@ -317,6 +317,111 @@ CODE_RULES: list[tuple[str, str, str, str, str, re.Pattern[str]]] = [
         "Avoid ObjectInputStream.readObject() on untrusted input; use JSON/Protobuf with strict typing or ObjectInputFilter.",
         re.compile(r"\bnew\s+ObjectInputStream\s*\("),
     ),
+    (
+        "SSTI",
+        "CRITICAL",
+        "CWE-1336",
+        "Potential Server-Side Template Injection (SSTI)",
+        "Never pass untrusted input as a template string; render static template files with escaped context variables.",
+        re.compile(
+            r"(?:\brender_template_string\s*\(|"
+            r"\b(?:ejs|pug)\.render\s*\(\s*(?:req\.|user|input|body|template)|"
+            r"->createTemplate\s*\(\s*(?:\$request->|\$_GET|\$_POST))"
+        ),
+    ),
+    (
+        "NOSQL-INJECTION",
+        "HIGH",
+        "CWE-943",
+        "Potential NoSQL injection (raw request body or $where operator)",
+        "Validate query fields against an explicit schema (reject $-prefixed operators) and never pass raw req.body into find()/findOne().",
+        re.compile(
+            r"(?:\.(?:find|findOne|findOneAndUpdate|deleteOne|deleteMany|updateOne)\s*\(\s*req\.(?:body|query)\b|"
+            r"['\"]\$where['\"]\s*:)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "LDAP-INJECTION",
+        "HIGH",
+        "CWE-90",
+        "Potential LDAP injection from untrusted input",
+        "Escape LDAP filter special characters (ldap_escape / escape_filter_chars) or use parameterized LDAP bindings.",
+        re.compile(
+            r"\bldap_search\s*\([^\n]*(?:\$_GET|\$_POST|\$_REQUEST|\$request->)|"
+            r"\bsearch_s\s*\([^\n]*(?:request\.args|request\.form|f['\"])",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "XPATH-INJECTION",
+        "HIGH",
+        "CWE-643",
+        "Potential XPath injection from dynamic user input",
+        "Use parameterized XPath variables or strict allowlist validation before querying XML documents.",
+        re.compile(
+            r"\b(?:xpath|->xpath)\s*\([^\n]*(?:\$_GET|\$_POST|\$request->|req\.(?:query|body)|f['\"])",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "CRLF-INJECTION",
+        "HIGH",
+        "CWE-93",
+        "HTTP header constructed directly from untrusted input (CRLF / Header Injection)",
+        "Reject CR/LF characters (\\r, \\n) and allowlist redirect targets or header values.",
+        re.compile(
+            r"\bheader\s*\([^\n]*(?:\$_GET|\$_POST|\$_REQUEST|\$request->)|"
+            r"\b(?:res\.setHeader|res\.header)\s*\([^,\n]+,\s*req\.(?:query|body|params)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "REDOS",
+        "MEDIUM",
+        "CWE-1333",
+        "Dynamic RegExp compiled directly from untrusted input (ReDoS risk)",
+        "Escape regex metacharacters or use plain string matching (includes/indexOf) instead of compiling user input as RegExp.",
+        re.compile(
+            r"\b(?:new\s+RegExp|re\.compile)\s*\(\s*(?:req\.(?:query|body|params)|request\.(?:args|form)|\$request->)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "LFI-RFI",
+        "CRITICAL",
+        "CWE-98",
+        "PHP file include/require uses untrusted request input (LFI/RFI)",
+        "Never pass user input into include()/require(); map allowed keys through an explicit server-side allowlist.",
+        re.compile(r"\b(?:include|include_once|require|require_once)\s*\(?\s*(?:\$_GET|\$_POST|\$_REQUEST|\$_COOKIE|\$request->)"),
+    ),
+    (
+        "ZIP-SLIP",
+        "HIGH",
+        "CWE-22",
+        "Archive extraction may be vulnerable to Zip Slip path traversal",
+        "Verify every member's resolved destination path stays strictly inside the target extraction directory before extracting.",
+        re.compile(r"(?:\bextractall\s*\(|\bextractAllTo\s*\()"),
+    ),
+    (
+        "TIMING-ATTACK",
+        "MEDIUM",
+        "CWE-208",
+        "Possible non-constant-time comparison of secret/HMAC/signature",
+        "Use hash_equals() (PHP), crypto.timingSafeEqual() (Node.js), or hmac.compare_digest() (Python).",
+        re.compile(
+            r"\b(?:signature|expected_sig|hmac|webhook_secret|api_secret)\b\s*(?:===?|!==?)\s*\$?[a-zA-Z_]",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "CLICKJACKING",
+        "LOW",
+        "CWE-1021",
+        "Frame protection explicitly disabled (clickjacking risk)",
+        "Remove ALLOWALL / frameguard: false and set X-Frame-Options: DENY or CSP frame-ancestors 'none'.",  # vibecodesecurity-ignore
+        re.compile(r"(?:X-Frame-Options['\"]?\s*[:,=]\s*['\"]ALLOWALL['\"]|frameguard\s*:\s*false)", re.IGNORECASE),
+    ),
 ]
 
 ENV_SECURE_COOKIE_FALSE = re.compile(r"^\s*SESSION_SECURE_COOKIE\s*=\s*false\b", re.IGNORECASE)
@@ -474,6 +579,8 @@ def scan_file_sinks(target: Path, path: Path, content: str | None = None) -> lis
         if path.suffix.lower() == ".php":
             m = HMAC_CONFIG_RE.search(line)
             if m:
+                if m.group(1) == "app.key":
+                    continue
                 ctx = "\n".join(lines[max(0, idx - 12) : idx])
                 if not HMAC_GUARD_RE.search(ctx):
                     findings.append(

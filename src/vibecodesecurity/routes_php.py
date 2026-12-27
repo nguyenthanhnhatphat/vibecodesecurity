@@ -12,6 +12,32 @@ HAS_RIGHT_RE = re.compile(r"middleware\([^)]*['\"]right:")
 HAS_CAN_RE = re.compile(r"(?:->can\(|['\"]can:)")
 HAS_AUTH_RE = re.compile(r"['\"]auth['\"]")
 WITHOUT_SCOPED_RE = re.compile(r"withoutScopedBindings\s*\(")
+CONTROLLER_AUTH_RE = re.compile(
+    r"(?:\$desk->(?:need|can)\s*\(|abort_unless\s*\(|Gate::(?:authorize|denies|allows)|\$this->authorize\s*\()"
+)
+
+
+def _controller_has_auth(
+    handler: str,
+    files: list[Path],
+    file_cache: dict[Path, str] | None,
+) -> bool:
+    m_ctrl = re.search(r"([A-Za-z0-9_]+Controller)::class", handler)
+    if not m_ctrl:
+        return False
+    ctrl_file_name = f"{m_ctrl.group(1)}.php"
+    for f in files:
+        if f.name == ctrl_file_name:
+            text = ""
+            if file_cache is not None and f in file_cache:
+                text = file_cache[f]
+            else:
+                try:
+                    text = f.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    return False
+            return bool(CONTROLLER_AUTH_RE.search(text))
+    return False
 
 
 def analyze_laravel_routes(
@@ -93,17 +119,26 @@ def analyze_laravel_routes(
                     # Only flag resource-style mutations (skip login/logout/account/invite/personal/notices)
                     if not re.search(r"(login|logout|password|two-step|invite|personal|notices|read|typing|live|told|abort)", path, re.IGNORECASE):
                         if any(k in path for k in ("/orders", "/customers", "/products", "/bulk", "/parcel", "/returns", "/payments", "/statements", "/docs", "/debts", "/imports", "/export", "/restore", "/clone", "/copy", "/duplicate", "/impersonate", "/grant", "/revoke", "/approve")):
+                            ctrl_guarded = _controller_has_auth(handler, files, file_cache)
                             findings.append(
                                 Finding(
                                     rule_id="AUTHZ-PATH-PARITY",
-                                    severity="MEDIUM",
+                                    severity="LOW" if ctrl_guarded else "MEDIUM",
                                     file=rel,
                                     line=idx,
                                     cwe="CWE-862",
-                                    title=f"Mutation route missing route-level permission gate: {method} {path}",
+                                    title=(
+                                        f"Mutation route relies on controller/service auth check: {method} {path}"
+                                        if ctrl_guarded
+                                        else f"Mutation route missing route-level permission gate: {method} {path}"
+                                    ),
                                     message=(
-                                        f"Route {method} {path} ({handler}) is inside an authenticated group "
-                                        "without right:/can: middleware. Verify controller/service enforces permissions on EVERY branch."
+                                        f"Route {method} {path} ({handler}) has no right:/can: middleware, though controller contains auth/permission checks. Confirm EVERY branch is guarded."
+                                        if ctrl_guarded
+                                        else (
+                                            f"Route {method} {path} ({handler}) is inside an authenticated group "
+                                            "without right:/can: middleware. Verify controller/service enforces permissions on EVERY branch."
+                                        )
                                     ),
                                     fix="Add right:<perm> or can:<ability> middleware, or verify every action branch checks permissions inside a locked transaction.",
                                     snippet=line.strip()[:180],
