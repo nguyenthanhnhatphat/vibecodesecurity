@@ -38,7 +38,7 @@ TENANT_FILTER_RE = re.compile(
 )
 
 
-def scan_ai_mcp_file(target: Path, path: Path) -> list[Finding]:
+def scan_ai_mcp_file(target: Path, path: Path, content: str | None = None) -> list[Finding]:
     """Detect MCP excessive agency, AI self-confirmation, and prompt injection patterns."""
     rel = path.relative_to(target).as_posix()
     if rel.startswith(("tests/", "docs/", "rules/", "benchmarks/", "fixtures/")) or rel == "scripts/benchmark.py":
@@ -46,10 +46,12 @@ def scan_ai_mcp_file(target: Path, path: Path) -> list[Finding]:
     if path.suffix.lower() not in {".ts", ".tsx", ".js", ".jsx", ".mjs", ".py", ".go", ".php"}:
         return []
 
-    try:
-        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
-    except OSError:
-        return []
+    if content is None:
+        try:
+            content = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            return []
+    lines = content.splitlines()
 
     findings: list[Finding] = []
     for idx, line in enumerate(lines, start=1):
@@ -126,7 +128,7 @@ def scan_ai_mcp_file(target: Path, path: Path) -> list[Finding]:
     return findings
 
 
-def scan_tenant_cross_path(target: Path, path: Path, has_multi_tenant: bool) -> list[Finding]:
+def scan_tenant_cross_path(target: Path, path: Path, has_multi_tenant: bool, content: str | None = None) -> list[Finding]:
     """Flag withoutGlobalScope() and background jobs/exports/reports missing explicit tenant filters."""  # vibecodesecurity-ignore
     if not has_multi_tenant:
         return []
@@ -136,16 +138,17 @@ def scan_tenant_cross_path(target: Path, path: Path, has_multi_tenant: bool) -> 
     if path.suffix.lower() not in {".php", ".ts", ".tsx", ".js", ".py", ".go"}:
         return []
 
-    try:
-        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
-    except OSError:
-        return []
-
-    findings: list[Finding] = []
+    if content is None:
+        try:
+            content = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            return []
+    lines = content.splitlines()
     is_bg_or_report = bool(
         re.search(r"(^|/)(Jobs|Console|Commands|Exports|Reports)/|(Export|Report|Cron|Worker)\.", rel)
     )
-    file_has_tenant = bool(TENANT_FILTER_RE.search("\n".join(lines)))
+    file_has_tenant = bool(TENANT_FILTER_RE.search(content))
+    findings: list[Finding] = []
 
     for idx, line in enumerate(lines, start=1):
         stripped = line.strip()

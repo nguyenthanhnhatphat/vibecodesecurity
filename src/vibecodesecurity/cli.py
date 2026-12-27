@@ -50,10 +50,16 @@ def run_scan(
 
     findings = []
     for f in files:
-        findings.extend(scan_file_sinks(target, f))
+        content: str | None = None
+        if f.suffix.lower() in {".php", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".cs"}:
+            try:
+                content = f.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+        findings.extend(scan_file_sinks(target, f, content=content))
         if has_ai:
-            findings.extend(scan_ai_mcp_file(target, f))
-        findings.extend(scan_tenant_cross_path(target, f, tenant_files > 0))
+            findings.extend(scan_ai_mcp_file(target, f, content=content))
+        findings.extend(scan_tenant_cross_path(target, f, tenant_files > 0, content=content))
 
     routes = []
     if "laravel" in frameworks or any(
@@ -160,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     scan_p.add_argument("--baseline", help="Suppress findings listed in baseline.json")
     scan_p.add_argument("--save-baseline", help="Save current findings as a baseline.json file")
     scan_p.add_argument("--fail-on", choices=["none", "critical", "high", "medium", "low"], default="high")
+    scan_p.add_argument("--strict", action="store_true", help="Strict Blue Team mode (equivalent to --fail-on medium)")
 
     inst_p = sub.add_parser("install-skill", help="Install AI skill for Claude Code, Antigravity, or Codex")
     inst_p.add_argument("--tool", choices=["claude", "antigravity", "codex", "all"], default="all")
@@ -223,6 +230,8 @@ def main(argv: list[str] | None = None) -> int:
         print(rendered)
         print(f"Saved: {out_path}", file=sys.stderr)
 
+    if args.strict:
+        args.fail_on = "medium"
     if args.fail_on == "none":
         return 0
     threshold = SEVERITY_ORDER[args.fail_on.upper()]

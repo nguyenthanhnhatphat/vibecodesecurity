@@ -13,6 +13,9 @@ SECRET_PATTERNS: list[tuple[str, str, re.Pattern[str]]] = [
     ("GitHub Token", "CRITICAL", re.compile(r"\b(ghp|gho|ghu|ghs)_[A-Za-z0-9]{30,}\b")),
     ("Anthropic API Key", "CRITICAL", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{30,}\b")),
     ("OpenAI API Key", "CRITICAL", re.compile(r"\bsk-[A-Za-z0-9]{40,}\b")),
+    ("SendGrid API Key", "CRITICAL", re.compile(r"\bSG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\b")),
+    ("Resend API Key", "CRITICAL", re.compile(r"\bre_[A-Za-z0-9]{24,}\b")),
+    ("Telegram Bot Token", "CRITICAL", re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b")),
     ("Google API Key", "HIGH", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
     ("Slack Token", "HIGH", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{20,}\b")),
     ("Private Key Block", "CRITICAL", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
@@ -143,6 +146,88 @@ CODE_RULES: list[tuple[str, str, str, str, str, re.Pattern[str]]] = [
             re.IGNORECASE,
         ),
     ),
+    (
+        "JWT-NONE-ALGORITHM",
+        "CRITICAL",
+        "CWE-347",
+        "JWT decoded without signature verification or with 'none' algorithm",
+        "Use jwt.verify() with an explicit algorithm allowlist (e.g. ['HS256'] or ['RS256']) — never jwt.decode() for auth.",  # vibecodesecurity-ignore
+        re.compile(
+            r"(?:\bjwt\.decode\s*\(|algorithms\s*[:=]\s*\[[^\]]*['\"]none['\"]|verify_signature['\"]?\s*[:=]\s*False)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "SSRF",
+        "HIGH",
+        "CWE-918",
+        "Outbound HTTP request uses direct untrusted input URL",
+        "Validate URL scheme (https), enforce a host allowlist, block private/loopback IP ranges, and disable redirects.",
+        re.compile(
+            r"(?:fetch|axios\.(?:get|post)|Http::(?:get|post)|requests\.(?:get|post)|http\.Get|curl_init)"
+            r"\s*\(\s*(?:req\.(?:body|query|params)|\$request->|\$_GET|\$_POST|request\.(?:args|json|form))",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "PATH-TRAVERSAL",
+        "HIGH",
+        "CWE-22",
+        "File access uses direct untrusted input path",
+        "Reject path separators/.. segments, resolve canonical path, and assert it stays inside the intended base directory.",
+        re.compile(
+            r"(?:fs\.readFile|readFileSync|sendFile|file_get_contents|readfile|open|Storage::download)"
+            r"\s*\(\s*(?:req\.(?:body|query|params)|\$request->|\$_GET|\$_POST|request\.(?:args|form))",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "WEAK-RANDOMNESS",
+        "MEDIUM",
+        "CWE-338",
+        "Non-cryptographic PRNG used for security-sensitive value",
+        "Use crypto.randomBytes()/randomInt() (JS), random_bytes()/random_int() (PHP), secrets (Python), or crypto/rand (Go).",
+        re.compile(
+            r"\b(?:token|otp|code|secret|password|nonce|api[_-]?key|reset[_-]?code)\b[^\n=]{0,20}=\s*"
+            r"[^\n;]*\b(?:Math\.random|random\.random|mt_rand|rand)\s*\(",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "INSECURE-COOKIE",
+        "MEDIUM",
+        "CWE-1004",
+        "Cookie explicitly disables HttpOnly protection",
+        "Keep httpOnly: true on session and auth cookies so XSS cannot steal them.",
+        re.compile(r"\bhttpOnly['\"]?\s*[:=]\s*false\b", re.IGNORECASE),
+    ),
+    (
+        "OPEN-REDIRECT",
+        "MEDIUM",
+        "CWE-601",
+        "Redirect target uses untrusted request input",
+        "Allowlist redirect hosts or restrict to relative internal paths starting with '/'.",
+        re.compile(
+            r"(?:res\.redirect|redirect)\s*\(\s*(?:req\.(?:query|body|params)|request\.(?:args|form))",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "PROTOTYPE-POLLUTION",
+        "HIGH",
+        "CWE-1321",
+        "Object merge/assign directly copies untrusted request body",
+        "Pick an explicit allowlist of schema-validated fields before assigning or merging.",
+        re.compile(r"(?:Object\.assign|_\.merge|deepmerge)\s*\([^,\n]+,\s*req\.body\b"),
+    ),
+    (
+        "UNRESTRICTED-FILE-UPLOAD",
+        "HIGH",
+        "CWE-434",
+        "Raw upload moved or named directly from client filename",
+        "Validate real MIME type/size, generate a random filename server-side, and store outside the public web root.",
+        re.compile(r"\bmove_uploaded_file\s*\("),
+    ),
 ]
 
 ENV_SECURE_COOKIE_FALSE = re.compile(r"^\s*SESSION_SECURE_COOKIE\s*=\s*false\b", re.IGNORECASE)
@@ -156,7 +241,7 @@ def _is_ignored(lines: list[str], idx: int) -> bool:
     return IGNORE_MARKER in current or IGNORE_MARKER in prev
 
 
-def scan_file_sinks(target: Path, path: Path) -> list[Finding]:
+def scan_file_sinks(target: Path, path: Path, content: str | None = None) -> list[Finding]:
     rel = path.relative_to(target).as_posix()
     if rel.startswith(("tests/", "docs/", "rules/", "benchmarks/", "fixtures/")) or rel == "scripts/benchmark.py":
         return []
@@ -165,10 +250,12 @@ def scan_file_sinks(target: Path, path: Path) -> list[Finding]:
     if not (is_code or is_example_env or path.suffix.lower() in {".yaml", ".yml", ".json", ".ini", ".conf"}):
         return []
 
-    try:
-        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
-    except OSError:
-        return []
+    if content is None:
+        try:
+            content = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            return []
+    lines = content.splitlines()
 
     findings: list[Finding] = []
     in_block_comment = False

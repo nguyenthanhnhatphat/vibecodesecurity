@@ -150,6 +150,54 @@ CASES: list[tuple[str, dict[str, str], str, bool]] = [
         "TENANT-ISOLATION",
         True,
     ),
+    (
+        "jwt-decode-no-verify",
+        {"src/auth.ts": "const payload = jwt.decode(token);\n"},
+        "JWT-NONE-ALGORITHM",
+        True,
+    ),
+    (
+        "jwt-verify-safe",
+        {"src/auth.ts": "const payload = jwt.verify(token, secret, { algorithms: ['HS256'] });\n"},
+        "JWT-NONE-ALGORITHM",
+        False,
+    ),
+    (
+        "ssrf-direct-req-url",
+        {"src/proxy.ts": "const res = await fetch(req.query.url);\n"},
+        "SSRF",
+        True,
+    ),
+    (
+        "path-traversal-direct-req",
+        {"src/dl.ts": "const data = fs.readFileSync(req.query.file);\n"},
+        "PATH-TRAVERSAL",
+        True,
+    ),
+    (
+        "weak-randomness-otp",
+        {"src/otp.ts": "const otp = Math.random().toString().slice(2, 8);\n"},
+        "WEAK-RANDOMNESS",
+        True,
+    ),
+    (
+        "strong-randomness-safe",
+        {"src/otp.ts": "const token = crypto.randomBytes(32).toString('hex');\n"},
+        "WEAK-RANDOMNESS",
+        False,
+    ),
+    (
+        "insecure-cookie-httponly-false",
+        {"src/session.ts": "res.cookie('sid', id, { httpOnly: false, secure: true });\n"},
+        "INSECURE-COOKIE",
+        True,
+    ),
+    (
+        "prototype-pollution-assign",
+        {"src/user.ts": "Object.assign(user, req.body);\n"},
+        "PROTOTYPE-POLLUTION",
+        True,
+    ),
 ]
 
 

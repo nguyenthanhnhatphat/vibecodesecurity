@@ -142,8 +142,10 @@ def git_changed_files(target: Path, mode: str) -> list[Path] | None:
         _, text2 = _run("ls-files", "--others", "--exclude-standard")
         rels.update(line.strip() for line in (text1 + "\n" + text2).splitlines() if line.strip())
     elif mode.startswith("range:"):
-        spec = mode[len("range:") :]
-        _, text = _run("diff", "--name-only", "--diff-filter=d", spec)
+        spec = mode[len("range:") :].strip()
+        if not spec or spec.startswith("-"):
+            return None
+        _, text = _run("diff", "--name-only", "--diff-filter=d", spec, "--")
         rels.update(line.strip() for line in text.splitlines() if line.strip())
 
     paths: list[Path] = []

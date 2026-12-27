@@ -1,83 +1,264 @@
-# vibecodesecurity
+<h1 align="center">vibecodesecurity — Hybrid Security Scanner for AI-Written Code</h1>
 
-> **Hybrid Security Scanner for Vibe-Coded SaaS, OMS, and AI/MCP Apps**
-> Fast deterministic pre-scanner (0 tokens, zero dependencies) + token-efficient AI deep audit skill.
+<p align="center">
+  Fast deterministic static pre-scanner (0 tokens, zero dependencies) + token-efficient AI deep audit skill for SaaS, OMS, and AI/MCP apps.<br>
+  Free · Open source · MIT License · GitHub Code Scanning (SARIF v2.1.0)
+</p>
 
-![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-![Python: 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab)
-![Dependencies: Zero](https://img.shields.io/badge/deps-zero-2ea44f)
-![Output: SARIF v2.1.0](https://img.shields.io/badge/SARIF-v2.1.0-orange)
+<p align="center">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/version-v1.0.0-2ea44f" alt="Version 1.0.0">
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776ab" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/dependencies-zero-2ea44f" alt="Zero Dependencies">
+  <img src="https://img.shields.io/badge/SARIF-v2.1.0-orange" alt="SARIF v2.1.0">
+  <img src="https://img.shields.io/badge/Claude%20Code-%E2%9C%93-d97757" alt="Claude Code">
+  <img src="https://img.shields.io/badge/OpenAI%20Codex-%E2%9C%93-black" alt="OpenAI Codex">
+  <img src="https://img.shields.io/badge/Google%20Antigravity-%E2%9C%93-4285f4" alt="Google Antigravity">
+</p>
 
-[Tiếng Việt](README.vi.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE)
+<p align="center">
+  <b><a href="#quick-start">Install</a></b> ·
+  <b><a href="#examples-what-vibecodesecurity-catches">Examples</a></b> ·
+  <b><a href="#benchmark-results">Benchmark</a></b> ·
+  <b><a href="#rule-catalog">Rules</a></b> ·
+  <b><a href="#github-actions-sarif--ci">CI / SARIF</a></b> ·
+  <b><a href="README.vi.md">🇻🇳 Tiếng Việt</a></b>
+</p>
+
+<p align="center">
+  <img src="docs/images/sample-report.svg" alt="vibecodesecurity v1.0 sample report preview" width="840"><br>
+  <sub>Preview of a deterministic scan report combining classic OWASP checks, multi-tenant isolation, route auth parity, and AI/MCP safety checks.</sub>
+</p>
+
+---
+
+## What `vibecodesecurity` does
+
+- **Runs in ~2 seconds with 0 LLM tokens:** a zero-dependency Python 3.10+ pre-scanner maps your repository before any AI reads a single line of code.
+- **Builds a Route × Middleware × Auth Gate Matrix automatically:** supports **Laravel**, **Next.js App Router**, **Express / Fastify**, and **FastAPI / Flask** — highlighting mutation routes (`POST`, `PUT`, `PATCH`, `DELETE`) and secondary bypass paths (`bulk`, `restore`, `clone`, `copy`, `export`, `import`, `refresh`, `approve`) missing auth gates.
+- **Catches the most expensive SaaS bugs:** multi-tenant leaks (`withoutGlobalScope()`, `withoutScopedBindings()`, background jobs/exports/reports querying DB without tenant filters), money/stock race conditions, and cross-path permission mismatches.
+- **Catches AI & MCP vulnerabilities:** indirect prompt injection inside system prompts, high-privilege MCP tools lacking human confirmation, and dangerous tool schemas that let the LLM pass `confirmed: true` itself.
+- **Checks dependencies automatically:** invokes local `composer audit`, `npm audit` (including nested lockfiles like `bridge/`), `pip-audit`, and `govulncheck` when installed.
+- **Built for real CI/CD:** outputs **Markdown (`vi`/`en`)**, **JSON**, and **SARIF v2.1.0** (plugs straight into **GitHub Security → Code scanning**), supports **fingerprint baselines** with expiry, **`--staged` / `--diff` / `--range`**, **pre-commit hooks**, and inline suppressions (`// vibecodesecurity-ignore`).
+- **Auto-drafts project context:** generates `.vibecodesecurity/context.draft.md` automatically from your detected stack, roles, and ungated routes.
+- **100% local:** never uploads your source code to any external server.
+
+---
+
+## Why Hybrid (Static + AI) instead of prompt-only?
+
+| Feature | Prompt-only scanners | `vibecodesecurity v1.0` |
+|---|---|---|
+| Speed on ~1,000-file repo | Slow shell greps (can hang on `build/`/`storage/`) | **~2.2 seconds** Python stdlib walker |
+| Non-git / unborn HEAD repos | Often crashes on `git rev-parse HEAD` | Handled cleanly (`no-git` / `unborn`) |
+| LLM context / token cost | Dumps huge rule sets upfront before scanning | Pre-scans locally & loads **only matching rule packs** |
+| Route × AuthZ Matrix | Manual LLM guessing | **Auto-built** (Laravel, Next.js, Express, FastAPI/Flask) |
+| AI/MCP & self-confirm checks | Prompt rules only | **Static detector + AI checklist** |
+| Multi-tenant job/export checks | Prompt rules only | **Static detector + AI checklist** |
+| Dependency audit (SCA) | Manual / separate step | Auto-runs `composer`, `npm`, `pip-audit`, `govulncheck` |
+| CI/CD standard output | Markdown + custom JSON | **SARIF v2.1.0** + JSON + Markdown |
+| Accepted debt management | Re-flags old findings every run | **Baseline JSON** with optional `expires` |
+
+---
 
 ## Architecture
 
 ```text
-Repository
+Your Repository
   │
   ▼
-[Layer 1] Fast Static Engine (Python stdlib, ~2s, 0 LLM tokens)
-  ├── Safe file walker (skips vendor/node_modules/storage/build/*.map; handles unborn HEAD)
-  ├── Taint-aware sink scanner (secrets, L1 SQLi, CmdI, XSS, TLS, HMAC, CORS, cookie flags)
-  ├── Route × Middleware × Auth Gate Matrix (Laravel routes/*.php)
-  ├── Local SCA runner (composer audit & npm audit, incl. nested lockfiles)
+[Layer 1] Fast Deterministic Pre-Scanner (Python stdlib, ~2s, 0 LLM tokens)
+  ├── Safe file walker (skips vendor/node_modules/storage/build/*.map; unborn-HEAD safe)
+  ├── Taint-aware sink scanner (Secrets, L1 SQLi, CmdI, XSS, TLS, HMAC, CORS, Python/Go sinks)
+  ├── Route × Middleware × Auth Gate Matrix (Laravel · Next.js · Express · FastAPI/Flask)
+  ├── AI / MCP & Multi-Tenant cross-path detectors
+  ├── Local SCA runner (composer audit · npm audit · pip-audit · govulncheck)
   ├── Auto-drafted .vibecodesecurity/context.draft.md
   └── Fingerprint Baseline & inline suppressions (// vibecodesecurity-ignore)
   │
   ▼
 [Layer 2] Token-Efficient AI Deep Audit (Claude Code / Antigravity / Codex)
-  └── Loads ONLY relevant rule packs: saas-authz.md · oms-fintech.md · ai-mcp.md
+  └── Reads prescan.json and loads ONLY matching rule packs:
+        • rules/saas-authz.md    (multi-tenant & cross-path authz parity)
+        • rules/oms-fintech.md   (race conditions, overselling, refunds, COD reconciliation)
+        • rules/ai-mcp.md        (indirect prompt injection, excessive agency, MCP tool safety)
   │
   ▼
 [Layer 3] Outputs: Markdown (vi/en) · JSON · SARIF v2.1.0 (GitHub Code Scanning)
 ```
 
-## Quick Start
+---
 
-Requires **Python 3.10+** (zero third-party Python dependencies).
+## Examples: What `vibecodesecurity` catches
 
-```bash
-# Run directly without installing
-./bin/vibecodesecurity scan /path/to/repo
+### 1. AI / MCP Self-Confirmation (`EXCESSIVE-AGENCY`)
+```typescript
+// VULNERABLE: LLM can set confirmed=true itself after prompt injection
+server.tool('approve_payout', { amount: z.number(), confirmed: z.boolean() }, async (args) => {
+  if (args.confirmed) await transferMoney(args.amount);
+});
+```
+**Fix:** remove `confirmed` from the LLM tool schema and require **out-of-band human confirmation** enforced outside the model.
 
-# Pre-commit / PR fast modes
-./bin/vibecodesecurity scan . --staged
-./bin/vibecodesecurity scan . --diff
-./bin/vibecodesecurity scan . --range main..HEAD
+### 2. Indirect Prompt Injection (`LLM-PROMPT-INJECTION`)
+```typescript
+// VULNERABLE: untrusted note/comment concatenated into system instructions
+const messages = [{ role: 'system', content: `Review expense note: ${userNote}` }];
+```
+**Fix:** keep `system` instructions static, place untrusted data inside a delimited user message, and explicitly treat it as read-only data.
 
-# Export SARIF for GitHub Security → Code scanning
-./bin/vibecodesecurity scan . --format sarif --out results.sarif
+### 3. Multi-Tenant Leak (`TENANT-ISOLATION`)
+```php
+// VULNERABLE: disables global scope without re-scoping to the active tenant
+$invoices = Invoice::withoutGlobalScope('tenant')->get();
+```
+**Fix:** remove `withoutGlobalScope()`, or explicitly scope every query (including background jobs, cron commands, and Excel exports) by `workspace_id` / `tenant_id`.
 
-# Export JSON for AI Deep Audit
-./bin/vibecodesecurity scan . --format json --out vibecodesecurity-reports/prescan.json
+### 4. Next.js & Laravel Missing Auth Gate (`BROKEN-ACCESS-CONTROL` / `AUTHZ-PATH-PARITY`)
+```typescript
+// VULNERABLE: mutation route with no auth() / session check
+export async function POST(req: Request) {
+  const body = await req.json();
+  return Response.json(await db.orders.create({ data: body }));
+}
+```
+**Fix:** verify caller session and resource/tenant ownership at the top of the handler (or via route middleware like `right:` / `can:` in Laravel).
 
-# Baseline management (CI fails only on NEW findings)
-./bin/vibecodesecurity scan . --save-baseline .vibecodesecurity/baseline.json --fail-on none
-./bin/vibecodesecurity scan . --baseline .vibecodesecurity/baseline.json --fail-on high
+### 5. Taint-Aware SQL Injection (`SQL-INJECTION`)
+```php
+// HIGH: untrusted L1 request input interpolated directly into raw SQL
+DB::raw("SELECT * FROM users WHERE name = '{$request->input('q')}'");
 
-# One-command AI skill installer
-./bin/vibecodesecurity install-skill --tool all   # claude | antigravity | codex | all
+// INFO (not HIGH): internal constant/expression interpolated
+DB::raw("sum({$internal})");
 ```
 
-Or install as a CLI package:
+---
+
+## Benchmark Results
+
+Self-contained multi-language benchmark (`python3 scripts/benchmark.py`) covering **PHP/Laravel, TypeScript/Next.js/Express, Python/FastAPI, Go, AI/MCP, and multi-tenant isolation**, including safe decoys to measure false positives:
+
+| Metric | Result |
+|---|---|
+| **Recall (True Positives)** | **19 / 19 (100.0%)** |
+| **False Positive Rate (Safe Decoys)** | **0 / 7 (0.0%)** |
+| **Unit & Integration Tests** | **4 / 4 passed (0.086s)** |
+| **Self-scan (dogfood `vibecodesecurity`)** | **`PASS` · 0 findings · 43 ms** |
+| **Real SaaS scan (~995 files, 308 routes, Laravel + React)** | **`PASS` · 0 CRITICAL / 0 HIGH · 2.28s** |
+
+Run the benchmark yourself:
 
 ```bash
+python3 scripts/benchmark.py
+python3 -m unittest discover -s tests -v
+```
+
+---
+
+## Quick Start
+
+Requires **Python 3.10+** — zero third-party Python packages needed.
+
+```bash
+git clone https://github.com/nguyenthanhnhatphat/vibecodesecurity.git
+cd vibecodesecurity
+
+# Scan any repository immediately
+./bin/vibecodesecurity scan /path/to/your-repo
+
+# Install as a global CLI command (optional)
 pip install -e .
 vibecodesecurity scan .
 ```
 
-## Inline Suppressions
+### Common Commands
 
-Suppress a verified false positive on the same line or the line above:
+```bash
+# Fast pre-commit & PR diff modes
+vibecodesecurity scan . --staged
+vibecodesecurity scan . --diff
+vibecodesecurity scan . --range main..HEAD
+
+# Output formats
+vibecodesecurity scan . --format md --lang en --out report.md
+vibecodesecurity scan . --format json --out vibecodesecurity-reports/prescan.json
+vibecodesecurity scan . --format sarif --out results.sarif
+
+# Baseline (CI fails only on NEW vulnerabilities)
+vibecodesecurity scan . --save-baseline .vibecodesecurity/baseline.json --fail-on none
+vibecodesecurity scan . --baseline .vibecodesecurity/baseline.json --fail-on high
+
+# One-command AI skill installer
+vibecodesecurity install-skill --tool all   # claude | antigravity | codex | all
+```
+
+### Inline Suppressions
+
+Suppress a verified false positive on the same line or the line right above:
 
 ```php
 $output = shell_exec($safeConstantCmd); // vibecodesecurity-ignore
 ```
 
-## GitHub Actions
+---
 
-See [`.github/workflows/security-scan.yml`](.github/workflows/security-scan.yml) to upload SARIF results directly to your repository's **Security → Code scanning** tab.
+## GitHub Actions (SARIF) & Pre-commit
+
+### GitHub Code Scanning
+Copy [`.github/workflows/security-scan.yml`](.github/workflows/security-scan.yml) into your repository to upload SARIF findings directly to **Security → Code scanning**:
+
+```yaml
+- name: Run vibecodesecurity (SARIF)
+  run: |
+    python3 -m pip install --no-cache-dir git+https://github.com/nguyenthanhnhatphat/vibecodesecurity.git
+    vibecodesecurity scan . --format sarif --out vibecodesecurity-results.sarif --fail-on none
+```
+
+### Pre-commit Hook
+Add to your `.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: https://github.com/nguyenthanhnhatphat/vibecodesecurity
+    rev: main
+    hooks:
+      - id: vibecodesecurity-staged
+```
+
+---
+
+## Rule Catalog
+
+| Category | Rule IDs | Languages / Frameworks |
+|---|---|---|
+| Secrets & Config | `HARDCODED-SECRET` · `AUTH-SESSION-LIFECYCLE` · `TLS-VERIFICATION-DISABLED` · `EXPRESS-MISSING-HELMET-OR-CORS` | All |
+| Injection & Deserialization | `SQL-INJECTION` (taint-aware) · `COMMAND-INJECTION` · `XSS` · `INSECURE-DESERIALIZATION` (`pickle`, `yaml.load`, `unserialize`, `eval`) · `OPEN-REDIRECT` | PHP, JS/TS, Python, Go |
+| Auth & Access Control | `BROKEN-ACCESS-CONTROL` · `AUTHZ-PATH-PARITY` · `MASS-ASSIGNMENT` · `WEAK-PASSWORD-HASHING` | Laravel, Next.js, Express, FastAPI/Flask |
+| Multi-Tenant SaaS | `TENANT-ISOLATION` (`withoutGlobalScope`, unscoped jobs/exports/reports, `withoutScopedBindings`) | PHP/Laravel, JS/TS, Python, Go |
+| AI / LLM / MCP | `LLM-PROMPT-INJECTION` · `EXCESSIVE-AGENCY` (MCP tool sprawl & LLM self-confirm flags) | JS/TS, Python, Go, PHP |
+| Dependencies (SCA) | `VULNERABLE-DEPENDENCY` (`composer audit`, `npm audit`, `pip-audit`, `govulncheck`) | PHP, Node, Python, Go |
+
+Plus deep AI checklist rule packs in [`rules/`](rules/):
+- [`rules/saas-authz.md`](rules/saas-authz.md)
+- [`rules/oms-fintech.md`](rules/oms-fintech.md)
+- [`rules/ai-mcp.md`](rules/ai-mcp.md)
+
+---
+
+## Limitations
+
+`vibecodesecurity` is a fast first line of defense, not a guarantee of complete security:
+- It does not replace a professional manual penetration test.
+- Static heuristics can still miss complex multi-file logic bugs — always run the AI Deep Audit skill (`skills/vibecodesecurity/SKILL.md`) for critical releases.
+- Remember to add `vibecodesecurity-reports/` to your repository's `.gitignore`.
+
+## Contributing & Security
+
+- Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md).
+- To report a vulnerability in `vibecodesecurity`, see [SECURITY.md](SECURITY.md).
 
 ## Acknowledgments & License
 
-MIT License. Concept inspired by **Bùi Tấn Việt** (original creator of `vbsec`).
+MIT License — Copyright (c) 2026 **Nguyễn Thanh Nhật Phát**.
+Concept inspired by **Bùi Tấn Việt** (original creator of `vbsec`).
