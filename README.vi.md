@@ -157,8 +157,12 @@ Chỉ cần **Python 3.10+** — không cần cài bất kỳ thư viện ngoài
 git clone https://github.com/nguyenthanhnhatphat/vibecodesecurity.git
 cd vibecodesecurity
 
-# Quét ngay một repo bất kỳ
+# Quét trực tiếp repo (web, API, backend, Flutter, React Native, Android, iOS)
 ./bin/vibecodesecurity scan /duong/dan/repo
+
+# Quét thẳng file gói ứng dụng di động (không cần cài công cụ ngoài)
+./bin/vibecodesecurity scan app-release.apk
+./bin/vibecodesecurity scan MyApp.ipa
 
 # Cài lệnh toàn cục (tùy chọn)
 pip install -e .
@@ -218,6 +222,8 @@ repos:
 | Multi-Tenant SaaS | `TENANT-ISOLATION` (`withoutGlobalScope`, job/export/report thiếu lọc tenant, `withoutScopedBindings`) | PHP/Laravel, JS/TS, Python, Go |
 | AI / LLM / MCP | `LLM-PROMPT-INJECTION` · `EXCESSIVE-AGENCY` (tool MCP quá quyền & cờ tự duyệt) | JS/TS, Python, Go, PHP |
 | Thư viện (SCA) | `VULNERABLE-DEPENDENCY` (`composer audit`, `npm audit`, `pip-audit`, `govulncheck`) | PHP, Node, Python, Go |
+| Lỗi code & Bug | `BUG-EMPTY-CATCH` · `BUG-BARE-EXCEPT` · `BUG-DEBUG-ARTIFACT` · `BUG-LOCALHOST-HARDCODED` · `CODE-TODO-MARKER` | Tất cả |
+| Mobile & APK/IPA | `MOBILE-DEBUGGABLE` · `MOBILE-CLEARTEXT-TRAFFIC` · `MOBILE-ALLOW-BACKUP` · `MOBILE-IOS-ATS-DISABLED` · `MOBILE-INSECURE-STORAGE` · `MOBILE-WEBVIEW-RISK` · `MOBILE-SENSITIVE-FILE-BUNDLED` | Android, iOS, Flutter, React Native, `.apk`, `.ipa` |
 
 Kèm bộ checklist AI chuyên sâu trong [`rules/`](rules/):
 - [`rules/saas-authz.md`](rules/saas-authz.md)

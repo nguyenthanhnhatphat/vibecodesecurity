@@ -164,6 +164,72 @@ server.tool('approve_payment', {
             self.assertIn("HIGH", tenant_sevs)
             self.assertIn("MEDIUM", tenant_sevs)
 
+    def test_code_quality_and_bug_detection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src").mkdir()
+            (root / "src" / "buggy.py").write_text(
+                "try:\n    do_work()\nexcept Exception:\n    pass\n"
+                "def f():\n    try:\n        x()\n    except:\n        return None\n"
+                "breakpoint()\n",
+                encoding="utf-8",
+            )
+            (root / "src" / "buggy.ts").write_text(
+                "try { save(); } catch (e) {}\ndebugger;\nconst api = 'http://localhost:3000/api';\n",
+                encoding="utf-8",
+            )
+            res = run_scan(root, run_sca=False, write_context_draft=False)
+            rule_ids = {f.rule_id for f in res.findings}
+            self.assertIn("BUG-EMPTY-CATCH", rule_ids)
+            self.assertIn("BUG-BARE-EXCEPT", rule_ids)
+            self.assertIn("BUG-DEBUG-ARTIFACT", rule_ids)
+            self.assertIn("BUG-LOCALHOST-HARDCODED", rule_ids)
+
+    def test_mobile_source_and_apk_ipa_archive_scanning(self) -> None:
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. Synthetic Android .apk
+            apk = root / "app-release.apk"
+            with zipfile.ZipFile(apk, "w") as zf:
+                zf.writestr("AndroidManifest.xml", '<application android:debuggable="true" android:usesCleartextTraffic="true" />')
+                zf.writestr("assets/.env", "API_KEY=AKIA1234567890ABCDEF\n")
+                zf.writestr("assets/release.keystore", "fake-keystore-bytes")
+
+            apk_res = run_scan(apk, run_sca=False, write_context_draft=False)
+            apk_rules = {f.rule_id for f in apk_res.findings}
+            self.assertEqual(apk_res.verdict, "FAIL")
+            self.assertIn("MOBILE-DEBUGGABLE", apk_rules)
+            self.assertIn("MOBILE-CLEARTEXT-TRAFFIC", apk_rules)
+            self.assertIn("MOBILE-SENSITIVE-FILE-BUNDLED", apk_rules)
+            self.assertIn("HARDCODED-SECRET", apk_rules)
+
+            # 2. Synthetic iOS .ipa
+            ipa = root / "MyApp.ipa"
+            with zipfile.ZipFile(ipa, "w") as zf:
+                zf.writestr(
+                    "Payload/MyApp.app/Info.plist",
+                    "<dict><key>NSAllowsArbitraryLoads</key><true/></dict>",
+                )
+                zf.writestr("Payload/MyApp.app/cert.p12", "fake-p12")
+
+            ipa_res = run_scan(ipa, run_sca=False, write_context_draft=False)
+            ipa_rules = {f.rule_id for f in ipa_res.findings}
+            self.assertEqual(ipa_res.verdict, "FAIL")
+            self.assertIn("MOBILE-IOS-ATS-DISABLED", ipa_rules)
+            self.assertIn("MOBILE-SENSITIVE-FILE-BUNDLED", ipa_rules)
+
+            # 3. Mobile source files (Flutter SharedPreferences + Android XML)
+            src = root / "mobile_src"
+            src.mkdir()
+            (src / "auth.dart").write_text(
+                "final prefs = SharedPreferences.getInstance(); prefs.setString('access_token', tok);\n",
+                encoding="utf-8",
+            )
+            src_res = run_scan(src, run_sca=False, write_context_draft=False)
+            self.assertIn("MOBILE-INSECURE-STORAGE", {f.rule_id for f in src_res.findings})
+
 
 if __name__ == "__main__":
     unittest.main()

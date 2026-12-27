@@ -164,8 +164,12 @@ Requires **Python 3.10+** — zero third-party Python packages needed.
 git clone https://github.com/nguyenthanhnhatphat/vibecodesecurity.git
 cd vibecodesecurity
 
-# Scan any repository immediately
-./bin/vibecodesecurity scan /path/to/your-repo
+# Scan a repository (web, API, backend, Flutter, React Native, Android, iOS)
+vibecodesecurity scan /path/to/your-repo
+
+# Scan compiled mobile packages directly (no external tools required!)
+vibecodesecurity scan app-release.apk
+vibecodesecurity scan MyApp.ipa
 
 # Install as a global CLI command (optional)
 pip install -e .
@@ -238,6 +242,8 @@ repos:
 | Multi-Tenant SaaS | `TENANT-ISOLATION` (`withoutGlobalScope`, unscoped jobs/exports/reports, `withoutScopedBindings`) | PHP/Laravel, JS/TS, Python, Go |
 | AI / LLM / MCP | `LLM-PROMPT-INJECTION` · `EXCESSIVE-AGENCY` (MCP tool sprawl & LLM self-confirm flags) | JS/TS, Python, Go, PHP |
 | Dependencies (SCA) | `VULNERABLE-DEPENDENCY` (`composer audit`, `npm audit`, `pip-audit`, `govulncheck`) | PHP, Node, Python, Go |
+| Code Quality & Bugs | `BUG-EMPTY-CATCH` · `BUG-BARE-EXCEPT` · `BUG-DEBUG-ARTIFACT` · `BUG-LOCALHOST-HARDCODED` · `CODE-TODO-MARKER` | All |
+| Mobile & APK/IPA | `MOBILE-DEBUGGABLE` · `MOBILE-CLEARTEXT-TRAFFIC` · `MOBILE-ALLOW-BACKUP` · `MOBILE-IOS-ATS-DISABLED` · `MOBILE-INSECURE-STORAGE` · `MOBILE-WEBVIEW-RISK` · `MOBILE-SENSITIVE-FILE-BUNDLED` | Android, iOS, Flutter, React Native, `.apk`, `.ipa` |
 
 Plus deep AI checklist rule packs in [`rules/`](rules/):
 - [`rules/saas-authz.md`](rules/saas-authz.md)

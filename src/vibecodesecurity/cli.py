@@ -11,7 +11,9 @@ from . import __version__
 from .ai_mcp import scan_ai_mcp_file, scan_tenant_cross_path
 from .baseline import filter_findings, load_baseline, save_baseline
 from .context_gen import generate_context_draft
+from .mobile import scan_mobile_archive, scan_mobile_source
 from .models import SEVERITY_ORDER, ScanResult
+from .quality import scan_quality_bugs
 from .reporters import render_json, render_markdown, render_sarif
 from .routes_multi import analyze_multi_framework_routes
 from .routes_php import analyze_laravel_routes
@@ -29,6 +31,13 @@ def run_scan(
 ) -> ScanResult:
     started = time.perf_counter()
     target = target.resolve()
+    if target.is_file() and target.suffix.lower() in {".apk", ".ipa"}:
+        result = scan_mobile_archive(target)
+        if baseline_path:
+            suppressed_set = load_baseline(baseline_path)
+            result.findings, result.suppressed_count = filter_findings(result.findings, suppressed_set)
+        return result
+
     commit, branch = git_info(target)
 
     if scope in {"diff", "staged"} or scope.startswith("range:"):
@@ -51,12 +60,14 @@ def run_scan(
     findings = []
     for f in files:
         content: str | None = None
-        if f.suffix.lower() in {".php", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".cs"}:
+        if f.suffix.lower() in {".php", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".cs", ".kt", ".java", ".swift", ".dart", ".xml", ".plist", ".m", ".mm"}:
             try:
                 content = f.read_text(encoding="utf-8", errors="ignore")
             except OSError:
                 continue
         findings.extend(scan_file_sinks(target, f, content=content))
+        findings.extend(scan_mobile_source(target, f, content=content))
+        findings.extend(scan_quality_bugs(target, f, content=content))
         if has_ai:
             findings.extend(scan_ai_mcp_file(target, f, content=content))
         findings.extend(scan_tenant_cross_path(target, f, tenant_files > 0, content=content))
@@ -184,8 +195,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     target = Path(args.target)
-    if not target.is_dir():
-        print(f"Error: directory not found: {target}", file=sys.stderr)
+    is_mobile_file = target.is_file() and target.suffix.lower() in {".apk", ".ipa"}
+    if not (target.is_dir() or is_mobile_file):
+        print(f"Error: directory or .apk/.ipa file not found: {target}", file=sys.stderr)
         return 2
 
     scope = "all"
@@ -223,7 +235,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
         ext = "md" if args.format == "md" else args.format
-        default_dir = target / "vibecodesecurity-reports"
+        default_dir = (target.parent if target.is_file() else target) / "vibecodesecurity-reports"
         default_dir.mkdir(parents=True, exist_ok=True)
         out_path = default_dir / f"scan-{stamp}.{ext}"
         out_path.write_text(rendered, encoding="utf-8")
